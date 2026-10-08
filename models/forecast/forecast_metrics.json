@@ -1,0 +1,77 @@
+{
+ "moist_1h": {
+  "mae": 0.39,
+  "persistence_mae": 0.78,
+  "skill": 0.5,
+  "trees": 66
+ },
+ "moist_3h": {
+  "mae": 0.853,
+  "persistence_mae": 1.403,
+  "skill": 0.392,
+  "trees": 73
+ },
+ "soilTemp_1h": {
+  "mae": 0.057,
+  "persistence_mae": 0.469,
+  "skill": 0.878,
+  "trees": 615
+ },
+ "soilTemp_3h": {
+  "mae": 0.124,
+  "persistence_mae": 1.365,
+  "skill": 0.909,
+  "trees": 91
+ },
+ "airTemp_1h": {
+  "mae": 0.192,
+  "persistence_mae": 1.098,
+  "skill": 0.825,
+  "trees": 298
+ },
+ "airTemp_3h": {
+  "mae": 0.382,
+  "persistence_mae": 3.191,
+  "skill": 0.88,
+  "trees": 64
+ },
+ "rh_1h": {
+  "mae": 0.863,
+  "persistence_mae": 2.314,
+  "skill": 0.627,
+  "trees": 265
+ },
+ "rh_3h": {
+  "mae": 1.415,
+  "persistence_mae": 6.08,
+  "skill": 0.767,
+  "trees": 81
+ },
+ "nowcast_airTemp_mae": 0.235,
+ "nowcast_rh_mae": 0.852,
+ "nowcast_soilTemp_mae": 0.077,
+ "nowcast_moist_mae": 0.309,
+ "nowcast_co2_mae": 14.283,
+ "anomaly_false_alarm_rate": 0.00176,
+ "anomaly_false_alarms_per_day": 0.51,
+ "anomaly_point_precision": 0.703,
+ "anomaly_point_recall": 0.762,
+ "anomaly_event_recall": {
+  "dropout": "12/12",
+  "stuck": "9/9",
+  "spike": "13/13",
+  "drift": "11/11"
+ },
+ "data": "sim_greenhouse.csv",
+ "train_seconds": 124,
+ "split": {
+  "train_seasons": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "val_season": 4,
+  "test_season": 5
+ }
+}

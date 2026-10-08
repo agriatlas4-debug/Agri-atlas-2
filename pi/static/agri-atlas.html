@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agri-Atlas — Kinigi potato farm dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --forest:#0e3a28; --forest-2:#145035; --leaf:#2e7d32; --leaf-2:#3f9a45; --sprout:#e7f3e5;
+  --bg:#f2f5f0; --card:#ffffff; --line:#dfe6dc; --ink:#14231b; --ink-2:#4b5d52; --ink-3:#7c8c82;
+  --good:#2e8b3e; --good-bg:#e5f3e6; --warn:#c98a06; --warn-bg:#fdf3dc; --crit:#c8372d; --crit-bg:#fbe5e2;
+  --info:#2f74c0; --info-bg:#e3eefa; --soil:#7a5532; --soil-bg:#f4ece3;
+  --shadow:0 1px 2px rgba(20,35,27,.06);
+  --r-lg:14px; --r-md:10px; --r-sm:7px;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+  --forest:#0a2a1d; --forest-2:#113d29; --leaf:#5cb860; --leaf-2:#76c87a; --sprout:#16301f;
+  --bg:#0f1712; --card:#16211a; --line:#26352b; --ink:#e7efe9; --ink-2:#a9bbae; --ink-3:#7d8f83;
+  --good:#5cc06a; --good-bg:#173022; --warn:#e5a92a; --warn-bg:#33290f; --crit:#ef6b5f; --crit-bg:#3a1a17;
+  --info:#6aa8eb; --info-bg:#152739; --soil:#c89a6c; --soil-bg:#2b2117; --shadow:none;
+}}
+:root[data-theme="dark"]{
+  --forest:#0a2a1d; --forest-2:#113d29; --leaf:#5cb860; --leaf-2:#76c87a; --sprout:#16301f;
+  --bg:#0f1712; --card:#16211a; --line:#26352b; --ink:#e7efe9; --ink-2:#a9bbae; --ink-3:#7d8f83;
+  --good:#5cc06a; --good-bg:#173022; --warn:#e5a92a; --warn-bg:#33290f; --crit:#ef6b5f; --crit-bg:#3a1a17;
+  --info:#6aa8eb; --info-bg:#152739; --soil:#c89a6c; --soil-bg:#2b2117; --shadow:none;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Figtree",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--leaf-2);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+img,svg{max-width:100%}
+
+/* layout */
+.app{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
+.side{background:var(--forest);color:#e4efe7;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:18px 14px}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 6px 22px}
+.brand-mark{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4caf50,#1b5e20);display:grid;place-items:center;flex:none}
+.brand-name{font-weight:800;font-size:20px;letter-spacing:.02em;line-height:1}
+.brand-name span{color:#7fd17f}
+.brand-sub{font-size:11px;color:#a8c4b1;margin-top:4px;letter-spacing:.04em}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;color:#d5e5da;padding:10px 12px;border-radius:var(--r-md);cursor:pointer;text-align:left;font-weight:500}
+.nav button:hover{background:rgba(255,255,255,.07)}
+.nav button[aria-current="page"]{background:var(--leaf);color:#fff}
+.nav svg{width:20px;height:20px;flex:none}
+.nav .badge{margin-left:auto}
+.side-foot{margin-top:auto;font-size:12px;color:#9bb8a5;padding:10px 8px;border-top:1px solid rgba(255,255,255,.08)}
+.badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--crit);color:#fff;font-size:12px;font-weight:700;display:inline-grid;place-items:center}
+
+.main{min-width:0;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:14px;padding:14px 26px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+.menu-btn{display:none;border:0;background:none;padding:6px;cursor:pointer;border-radius:8px}
+.top h1{font-size:20px;margin:0;font-weight:700}
+.top .sub{font-size:13px;color:var(--ink-3)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:13px;color:var(--ink-2)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--good);margin-right:6px;vertical-align:middle}
+.dot.warn{background:var(--warn)} .dot.crit{background:var(--crit)} .dot.off{background:var(--ink-3)}
+.bell{position:relative;border:0;background:none;cursor:pointer;padding:4px;color:var(--ink-2)}
+.bell .badge{position:absolute;top:-6px;right:-8px;transform:scale(.85)}
+.content{padding:22px 26px 40px;display:flex;flex-direction:column;gap:18px;max-width:1500px;width:100%}
+
+/* cards & grid */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:16px 18px;min-width:0}
+.card h2{font-size:16px;margin:0;font-weight:700;display:flex;align-items:center;gap:8px}
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.card-head .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.muted{color:var(--ink-3)} .small{font-size:13px} .tiny{font-size:12px}
+.grid{display:grid;gap:14px}
+.g-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g-main{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}
+
+/* stage timeline: the signature element */
+.cycle{background:var(--forest);color:#eaf4ec;border:0;padding:20px 22px 18px;border-radius:var(--r-lg)}
+.cycle-top{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+.cycle-day{font-size:52px;font-weight:800;line-height:.9;letter-spacing:-.02em}
+.cycle-day small{font-size:16px;font-weight:600;color:#a9cdb2;letter-spacing:0;margin-left:4px}
+.cycle-stage{font-size:20px;font-weight:700}
+.cycle-focus{font-size:13.5px;color:#b9d6c1;max-width:62ch}
+.cycle-meta{margin-left:auto;text-align:right;font-size:13px;color:#b9d6c1}
+.track{position:relative;display:flex;height:46px;border-radius:9px;overflow:hidden;background:rgba(255,255,255,.06)}
+.seg{position:relative;border-right:2px solid var(--forest);padding:6px 9px;font-size:12px;color:#cfe3d5;display:flex;flex-direction:column;justify-content:center;min-width:0;overflow:hidden;white-space:nowrap}
+.seg b{font-weight:700;font-size:12.5px;color:#fff;overflow:hidden;text-overflow:ellipsis}
+.seg:last-child{border-right:0}
+.seg.done{background:rgba(127,209,127,.22)}
+.seg.now{background:rgba(127,209,127,.38)}
+.seg.next{background:rgba(255,255,255,.05)}
+.seg .fill{position:absolute;inset:0 auto 0 0;background:rgba(127,209,127,.35);z-index:0}
+.seg > *{position:relative;z-index:1}
+.marker{position:absolute;top:-6px;bottom:-6px;width:3px;background:#ffd257;border-radius:2px;box-shadow:0 0 0 3px rgba(255,210,87,.25)}
+.track-wrap{position:relative;padding:6px 0}
+.track-scale{display:flex;justify-content:space-between;font-size:11px;color:#8fb59a;margin-top:6px}
+
+/* metric tile */
+.tile{display:flex;gap:12px;align-items:flex-start;padding:14px}
+.tile .ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--sprout);color:var(--leaf)}
+.tile.soil .ic{background:var(--soil-bg);color:var(--soil)}
+.tile .lbl{font-size:13px;color:var(--ink-2);font-weight:500}
+.tile .val{font-size:26px;font-weight:700;line-height:1.15;margin:2px 0 4px}
+.tile .val small{font-size:15px;font-weight:600;color:var(--ink-2);margin-left:2px}
+.tile .rng{font-size:11.5px;color:var(--ink-3)}
+.tile.is-warn{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.tile.is-crit{border-color:var(--crit);box-shadow:0 0 0 1px var(--crit)}
+.st{font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st.good{color:var(--good)} .st.warn{color:var(--warn)} .st.crit{color:var(--crit)} .st.none{color:var(--ink-3)}
+
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.pill.good{background:var(--good-bg);color:var(--good)} .pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.crit{background:var(--crit-bg);color:var(--crit)} .pill.info{background:var(--info-bg);color:var(--info)}
+.pill.none{background:var(--bg);color:var(--ink-3)}
+
+/* lists */
+.list{display:flex;flex-direction:column}
+.row{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.grow{flex:1;min-width:0}
+.row .t{font-weight:600;font-size:14px}
+.row .d{font-size:12.5px;color:var(--ink-3)}
+.aic{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff;font-weight:800;font-size:14px}
+.aic.crit{background:var(--crit)} .aic.warn{background:var(--warn)} .aic.info{background:var(--leaf)}
+
+/* buttons */
+.btn{border:1px solid var(--line);background:var(--card);padding:7px 13px;border-radius:var(--r-sm);cursor:pointer;font-weight:600;font-size:13.5px;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--leaf)}
+.btn.primary{background:var(--leaf);border-color:var(--leaf);color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:var(--leaf)}
+.btn.sm{padding:4px 10px;font-size:12.5px}
+.seg-ctl{display:inline-flex;max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden}
+.seg-ctl button{border:0;background:var(--card);padding:5px 10px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink-2);white-space:nowrap}
+.seg-ctl button+button{border-left:1px solid var(--line)}
+.seg-ctl button[aria-pressed="true"]{background:var(--leaf);color:#fff}
+
+/* tables */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--ink-2);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+
+/* form */
+label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.inp{border:1px solid var(--line);background:var(--bg);border-radius:var(--r-sm);padding:8px 10px;font-weight:500;min-width:0}
+.inp:focus{outline:2px solid var(--leaf-2);outline-offset:0}
+.check{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer}
+.check:has(input:checked){border-color:var(--leaf);background:var(--sprout)}
+.check input{margin-top:3px;accent-color:var(--leaf)}
+
+/* camera */
+.cam{position:relative;border-radius:var(--r-md);overflow:hidden;aspect-ratio:16/8;background:#3d6b3a}
+.cam > svg{display:block;width:100%;height:100%}
+.cam-tag{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:12.5px;padding:5px 10px;border-radius:6px;display:flex;gap:8px;align-items:center}
+.cam-ts{position:absolute;right:12px;top:12px;background:rgba(0,0,0,.45);color:#fff;font-size:12px;padding:4px 8px;border-radius:6px}
+
+/* chart */
+.chart{width:100%;height:auto;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+
+.health{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hbox{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;display:flex;gap:10px;align-items:center}
+.hbox .t{font-weight:600;font-size:13.5px}
+
+.note{font-size:12.5px;color:var(--ink-2);background:var(--sprout);border:1px solid var(--line);border-radius:var(--r-md);padding:10px 14px;display:flex;gap:10px;align-items:center}
+.act{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:var(--r-md)}
+.act.on{border-color:var(--leaf);background:var(--sprout)}
+.act .t{font-weight:700;font-size:14px}
+.act .why{font-size:12px;color:var(--ink-3)}
+.result{border-radius:var(--r-md);padding:16px;border:1px solid var(--line)}
+.result.good{background:var(--good-bg);border-color:var(--good)}
+.result.warn{background:var(--warn-bg);border-color:var(--warn)}
+.result.crit{background:var(--crit-bg);border-color:var(--crit)}
+.result.info{background:var(--info-bg);border-color:var(--info)}
+.result h3{margin:0 0 6px;font-size:17px}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px;overflow-x:auto;white-space:pre;line-height:1.5}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--forest);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:50;box-shadow:0 6px 24px rgba(0,0,0,.2)}
+.scrim{display:none}
+.empty{padding:28px;text-align:center;color:var(--ink-3)}
+
+@media (max-width:1180px){ .g-main{grid-template-columns:1fr} }
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;left:0;top:0;bottom:0;height:auto;width:264px;z-index:40;transform:translateX(-100%);transition:transform .22s ease;padding-top:calc(18px + env(safe-area-inset-top,0px))}
+  .app.open .side{transform:none}
+  .app.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30}
+  .menu-btn{display:inline-grid}
+  .top{padding:10px 14px}
+  .top .sub,.top-right .hide-sm{display:none}
+  .content{padding:14px 14px 32px;gap:14px}
+  .g-2,.g-3{grid-template-columns:1fr}
+  .cycle-day{font-size:42px}
+  .cycle-meta{margin-left:0;text-align:left}
+  .seg span{display:none}
+  .health{grid-template-columns:1fr 1fr}
+}
+@media (max-width:420px){ .tiles{grid-template-columns:1fr 1fr} .tile{padding:12px;gap:9px} .tile .ic{width:32px;height:32px} .tile .val{font-size:22px} .health{grid-template-columns:1fr} }
+@media (prefers-reduced-motion:reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Main navigation">
+    <div class="brand">
+      <div class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 21c-5-3-7-7-7-11 3-1 6 0 7 2 1-4 4-7 8-7 0 7-3 13-8 16Z" fill="#c9f0c4"/><path d="M12 21V12" stroke="#1b5e20" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+      <div><div class="brand-name">AGRI-<span>ATLAS</span></div><div class="brand-sub">Farm &amp; field mapping</div></div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="main">
+    <header class="top">
+      <button class="menu-btn" id="menuBtn" aria-label="Open menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div><h1 id="pageTitle">Overview</h1><div class="sub" id="pageSub"></div></div>
+      <div class="top-right">
+        <span class="hide-sm" id="srcStatus"></span>
+        <span class="hide-sm num" id="clock"></span>
+        <button class="bell" id="bell" aria-label="Open alerts"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="badge" id="bellBadge" hidden>0</span></button>
+      </div>
+    </header>
+    <main class="content" id="view"></main>
+  </div>
+</div>
+<script>
+"use strict";
+/* =====================================================================
+   1. KINIGI SPECIFICATION  (SPEC-KINIGI-AIR-002 + Soil spec v2.0)
+   Each range: g = optimal [lo,hi]; c = critical rules [op, value, label].
+   Anything outside g that isn't critical is a warning.
+   ===================================================================== */
+const STAGES = [
+  {id:1,name:"Sprouting",from:1,to:21,focus:"Sprout emergence, root establishment and early leaf initiation. Fast roots without drowning or burning seed tubers."},
+  {id:2,name:"Vegetative growth",from:22,to:50,focus:"Rapid stem and canopy expansion. Peak nitrogen supply builds the root and stem network."},
+  {id:3,name:"Tuber initiation",from:51,to:70,focus:"Stolon tips swell into tubers. Keep soil cool and phosphorus high: tubers fail to set if soil is hot or nitrogen is high."},
+  {id:4,name:"Tuber bulking",from:71,to:115,focus:"Starch accumulation, vine senescence and skin hardening. Peak potassium, stable moisture, drier air."}
+];
+const CYCLE_END = 115;
+
+const PARAMS = [
+  // air
+  {k:"airTemp",label:"Air temperature",unit:"°C",d:1,grp:"air",noise:.25,icon:"therm"},
+  {k:"rh",label:"Humidity",unit:"%",d:0,grp:"air",noise:.8,icon:"drop"},
+  {k:"co2",label:"CO₂",unit:"ppm",d:0,grp:"air",noise:12,icon:"cloud"},
+  {k:"o2",label:"Air oxygen",unit:"%",d:1,grp:"air",noise:.04,icon:"wind"},
+  {k:"nh3",label:"Ammonia",unit:"ppm",d:1,grp:"air",noise:.04,icon:"flask"},
+  {k:"gas",label:"CO / CH₄",unit:"ppm",d:1,grp:"air",noise:0,icon:"flame"},
+  // soil
+  {k:"soilTemp",label:"Soil temp (4 cm)",unit:"°C",d:1,grp:"soil",noise:.15,icon:"therm"},
+  {k:"moist",label:"Soil moisture",unit:"% FC",d:0,grp:"soil",noise:.5,icon:"sprout"},
+  {k:"ph",label:"Soil pH",unit:"",d:2,grp:"soil",noise:.015,icon:"flask"},
+  {k:"ec",label:"Soil EC",unit:"mS/cm",d:2,grp:"soil",noise:.02,icon:"bolt"},
+  {k:"soilO2",label:"Soil O₂ (air pore)",unit:"%",d:1,grp:"soil",noise:.25,icon:"wind"},
+  {k:"n",label:"Nitrogen (N)",unit:"kg/ha",d:0,grp:"soil",noise:1.2,icon:"leaf"},
+  {k:"p",label:"Phosphorus (P)",unit:"kg/ha",d:0,grp:"soil",noise:1.2,icon:"leaf"},
+  {k:"k",label:"Potassium (K)",unit:"kg/ha",d:0,grp:"soil",noise:1.2,icon:"leaf"}
+];
+const P = Object.fromEntries(PARAMS.map(p=>[p.k,p]));
+
+const same = (o)=>({1:o,2:o,3:o,4:o});
+const SPEC = {
+  airTemp:{1:{g:[15,20],c:[["<",8,"Dormancy"],[">",25,"Weak, leggy growth"]]},
+           2:{g:[18,24],c:[["<",10,"Cold stress"],[">",28,"Photosynthesis drops"]]},
+           3:{g:[15,18],c:[[">",22,"Stops tuber initiation, forces foliage growth"]]},
+           4:{g:[16,20],c:[["<",10,"Slows starch accumulation"],[">",26,"Slows starch accumulation"]]}},
+  rh:{1:{g:[70,80],c:[["<",50,"Desiccation"],[">",90,"Damping-off / rot"]]},
+      2:{g:[65,75],c:[["<",45,"Too dry"],[">",85,"Late blight risk"]]},
+      3:{g:[60,70],c:[["<",50,"Too dry"],[">",80,"Too humid"]]},
+      4:{g:[50,65],c:[[">",75,"Skin lesions and tuber wet rot"]]}},
+  co2:{1:{g:[400,600],c:[["<",300,"Stunted early canopy"]]},
+       2:{g:[700,1000],c:[["<",350,"Too low"],[">",1500,"Too high"]]},
+       3:{g:[800,1200],c:[["<",400,"Too low"]]},
+       4:{g:[600,800],c:[["<",350,"Too low"]]}},
+  o2:{1:{g:[19.5,21],c:[["<",18,"Root hypoxia"]]},2:{g:[19.5,21],c:[["<",18,"Root hypoxia"]]},
+      3:{g:[19.5,21],c:[["<",18.5,"Inhibits underground stolon growth"]]},4:{g:[19.5,21],c:[["<",18,"Root hypoxia"]]}},
+  nh3:{1:{g:[0,2],c:[[">",5,"Seedling toxicity"]]},2:{g:[0,2],c:[[">",5,"Foliar tip burn"]]},
+       3:{g:[0,1],c:[[">",3,"Ammonia toxicity"]]},4:{g:[0,0],c:[[">",2,"Ammonia toxicity"]]}},
+  gas:{1:{g:[0,0],c:[[">",10,"Air poisoning"]]},2:{g:[0,0],c:[[">",5,"Air poisoning"]]},
+       3:{g:[0,0],c:[[">",5,"Air poisoning"]]},4:{g:[0,0],c:[[">",5,"Air poisoning"]]}},
+
+  soilTemp:{1:{g:[15,19],c:[["<",8,"Dormancy"],[">",25,"Tuber rot"]]},
+            2:{g:[15,18],c:[[">",24,"Stunts root network"]]},
+            3:{g:[12,16],c:[[">",21,"Tuber set failure"]]},
+            4:{g:[15,18],c:[[">",25,"Tuber expansion halts"]]}},
+  moist:{1:{g:[60,65],c:[[">",80,"Seed decay"],["<",45,"No emergence"]]},
+         2:{g:[70,75],c:[["<",55,"Halts stem expansion"]]},
+         3:{g:[75,80],c:[["<",60,"Common scab infection risk"]]},
+         4:{g:[75,85],c:[],fluct:15}},
+  ec:{1:{g:[1.0,1.4],c:[[">",2.2,"Burns emerging roots"]]},2:{g:[1.4,1.8],c:[[">",2.5,"Root tip necrosis"]]},
+      3:{g:[1.6,2.0],c:[[">",2.6,"Stolon tip shrivelling"]]},4:null},
+  n:{1:{g:[30,40],c:[[">",80,"Delays sprouting"]]},2:{g:[120,150],c:[[">",180,"Weak, leggy growth"]]},
+     3:{g:[30,40],c:[[">",80,"Aborts tuber set"]]},4:null},
+  p:{1:{g:[80,100],c:[["<",30,"Restricts root growth"]]},2:{g:[40,50],c:[["<",20,"Root dieback"]]},
+     3:{g:[90,120],c:[["<",40,"Low tuber count per hill"]]},4:null},
+  k:{1:{g:[50,60],c:[["<",20,"Weak vigour"]]},2:{g:[80,100],c:[["<",40,"Interveinal chlorosis"]]},
+     3:{g:[100,120],c:[["<",50,"Restricts early starch"]]},4:null},
+  // universal soil baseline
+  ph:same({g:[5.5,6.2],c:[["<",5.0,"Aluminium toxicity"],[">",6.8,"Common scab"]]}),
+  soilO2:same({g:[15,100],c:[["<",8,"Lenticel rot / anoxia"]]})
+};
+// fallback simulator targets where the spec has no stage-4 range
+const FALLBACK = {ec:1.8,n:60,p:70,k:130};
+
+function stageForDay(day){
+  if(day<1) return {id:0,name:"Not planted",from:0,to:0,focus:"Set a planting date in Settings to start the crop clock."};
+  return STAGES.find(s=>day>=s.from&&day<=s.to) || {id:5,name:"Ready to harvest",from:116,to:999,focus:"Cycle complete. Lift tubers once skins are set."};
+}
+function specFor(k,stageId){ const s=SPEC[k]; if(!s||!stageId||stageId>4) return null; return s[stageId]||null; }
+function classify(k,v,stageId,hist){
+  const sp=specFor(k,stageId);
+  if(!sp||v==null||isNaN(v)) return {lvl:"none",why:"No range in spec for this stage"};
+  for(const [op,t,lbl] of sp.c){ if((op==="<"&&v<t)||(op===">"&&v>t)) return {lvl:"crit",why:lbl,t:op+" "+t}; }
+  if(sp.fluct && hist && hist.length>3){
+    const vals=hist.slice(-48).map(h=>h.v); const sw=Math.max(...vals)-Math.min(...vals);
+    if(sw>sp.fluct) return {lvl:"crit",why:"Moisture swing "+sw.toFixed(0)+"% in 24 h (knobs / cracks)"};
+  }
+  if(v>=sp.g[0]-1e-9 && v<=sp.g[1]+1e-9) return {lvl:"good",why:"Within optimal range"};
+  return {lvl:"warn",why:v<sp.g[0]?"Below optimal range":"Above optimal range"};
+}
+function fmtRange(k,stageId){
+  const sp=specFor(k,stageId); if(!sp) return "No range in spec";
+  const [a,b]=sp.g, u=P[k].unit;
+  if(k==="soilO2") return "> 15 %";
+  if(a===0&&b===0) return "0 "+u;
+  if(a===0) return "< "+b+" "+u;
+  return a+"–"+b+" "+u;
+}
+
+/* =====================================================================
+   2. STATE + PERSISTENCE
+   ===================================================================== */
+const LS="agri-atlas-kinigi-v1";
+const today=new Date();
+const defPlant=new Date(today.getFullYear(),today.getMonth(),today.getDate()-54); // demo: day 55, tuber initiation
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const DEFAULTS = {
+  settings:{farm:"Kinigi greenhouse A",manager:"Jean Paul",planting:iso(defPlant),source:"mock",url:"http://raspberrypi.local:5000/api/readings",interval:3,rootDepth:22,theme:"auto"},
+  overrides:{},
+  events:[],
+  stock:[
+    {id:1,name:"Kinigi seed tubers",cat:"Seed",qty:420,unit:"kg",min:100},
+    {id:2,name:"NPK 17-17-17",cat:"Fertiliser",qty:85,unit:"kg",min:50},
+    {id:3,name:"DAP (18-46-0)",cat:"Fertiliser",qty:40,unit:"kg",min:25},
+    {id:4,name:"Muriate of potash (KCl)",cat:"Fertiliser",qty:30,unit:"kg",min:40},
+    {id:5,name:"Mancozeb fungicide",cat:"Crop protection",qty:6,unit:"kg",min:4},
+    {id:6,name:"Pesticide (cypermethrin)",cat:"Crop protection",qty:5,unit:"L",min:10},
+    {id:7,name:"Elemental sulphur (acidifier)",cat:"pH correction",qty:18,unit:"kg",min:10},
+    {id:8,name:"Agricultural lime (alkaliniser)",cat:"pH correction",qty:50,unit:"kg",min:20}
+  ],
+  users:[
+    {id:1,name:"Jean Paul",role:"Admin",email:"jeanpaul@agri-atlas.rw",active:true},
+    {id:2,name:"Aline Uwase",role:"Agronomist",email:"aline@agri-atlas.rw",active:true},
+    {id:3,name:"Eric Habimana",role:"Field operator",email:"eric@agri-atlas.rw",active:true}
+  ],
+  inspections:[]
+};
+let S;
+try{ S=JSON.parse(localStorage.getItem(LS)); }catch(e){ S=null; }
+S = Object.assign(structuredClone(DEFAULTS), S||{});
+S.settings = Object.assign({},DEFAULTS.settings,S.settings||{});
+function save(){ try{ localStorage.setItem(LS,JSON.stringify({settings:S.settings,overrides:S.overrides,events:S.events.slice(0,200),stock:S.stock,users:S.users,inspections:S.inspections.slice(0,100)})); }catch(e){} }
+
+// runtime-only
+const R = { ai:null, vision:null, readings:{}, history:{}, scenario:"normal", view:"overview", live:{}, actions:{}, lastLevels:{}, source:{ok:true,msg:"Simulator running"}, chartKey:"airTemp", chartRange:24 };
+
+function dayNow(){ const p=new Date(S.settings.planting+"T00:00:00"); return Math.floor((Date.now()-p.getTime())/864e5)+1; }
+function stageNow(){ return stageForDay(dayNow()); }
+
+/* =====================================================================
+   3. DATA SOURCES
+   mock  -> built-in simulator (scenarios for demos)
+   http  -> GET JSON from the Raspberry Pi, e.g.
+            {"airTemp":17.2,"rh":66,"co2":950,"o2":20.6,"nh3":0.4,"gas":0,
+             "soilTemp":15.1,"moist":77,"ph":5.9,"ec":1.8,"soilO2":17,"n":36,"p":104,"k":110}
+   Missing keys are simply shown as "no data".
+   ===================================================================== */
+const SCENARIOS = {
+  normal:{label:"Normal",fx:{}},
+  humid:{label:"Humid spell",fx:{rh:88,airTemp:"+1"}},
+  heat:{label:"Heatwave",fx:{airTemp:24.5,soilTemp:22.5,rh:"-8"}},
+  waterlog:{label:"Waterlogged",fx:{moist:93,soilO2:6.5}},
+  dry:{label:"Dry soil",fx:{moist:40,soilTemp:"+1.5"}},
+  acid:{label:"Acidic soil",fx:{ph:4.8}},
+  ammonia:{label:"Ammonia leak",fx:{nh3:6.5}}
+};
+function baseTarget(k,stageId){
+  const sp=specFor(k,stageId||3);
+  if(!sp) return FALLBACK[k] ?? 0;
+  const [a,b]=sp.g;
+  if(k==="soilO2") return 18;
+  if(a===0&&b===0) return 0;
+  if(a===0) return +(b*.35).toFixed(2);
+  return (a+b)/2;
+}
+function target(k){
+  const st=stageNow().id; let t=baseTarget(k,st>4?4:st);
+  const fx=SCENARIOS[R.scenario].fx[k];
+  if(typeof fx==="number") t=fx; else if(typeof fx==="string") t+=parseFloat(fx);
+  return t;
+}
+const rnd=()=> (Math.random()+Math.random()+Math.random()-1.5)/1.5;
+function simStep(){
+  const out={};
+  for(const p of PARAMS){
+    const prev=R.readings[p.k]; const t=target(p.k);
+    let v = prev==null ? t : prev + (t-prev)*.3 + rnd()*p.noise;
+    if(p.noise===0 && t===0) v=0;
+    if(["nh3","gas","rh","moist"].includes(p.k)) v=Math.max(0,v);
+    if(p.k==="rh"||p.k==="moist") v=Math.min(100,v);
+    out[p.k]=v;
+  }
+  return out;
+}
+function seedHistory(){
+  const now=Date.now(); const st=stageNow().id;
+  for(const p of PARAMS){
+    const arr=[]; const t=baseTarget(p.k,st>4?4:st);
+    for(let i=48;i>=1;i--){
+      const ts=now-i*30*60*1000; const hr=new Date(ts).getHours()+new Date(ts).getMinutes()/60;
+      const di=Math.sin((hr-9)/24*2*Math.PI); // warm afternoon
+      let v=t;
+      if(p.k==="airTemp") v=t+di*1.3; else if(p.k==="soilTemp") v=t+di*.7; else if(p.k==="rh") v=t-di*3;
+      else if(p.k==="co2") v=t-di*40;
+      v+=rnd()*p.noise*.6; if(p.noise===0&&t===0) v=0; if(v<0) v=0;
+      arr.push({t:ts,v});
+    }
+    R.history[p.k]=arr;
+  }
+}
+async function readSource(){
+  if(S.settings.source==="mock"){ R.source={ok:true,msg:"Simulator running"}; return simStep(); }
+  try{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),4000);
+    const res=await fetch(S.settings.url,{signal:ctl.signal,cache:"no-store"}); clearTimeout(to);
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const j=await res.json(); R.source={ok:true,msg:"Raspberry Pi connected"};
+    const out={}; for(const p of PARAMS){ const v=parseFloat(j[p.k]); out[p.k]=isNaN(v)?null:v; } return out;
+  }catch(e){
+    R.source={ok:false,msg:"Can't reach "+S.settings.url+" ("+(e.name==="AbortError"?"timeout":e.message)+")"};
+    return null;
+  }
+}
+
+/* AI models run on the Pi server (forecast/ and vision/ in the project). */
+const apiBase=()=>S.settings.url.replace(/\/api\/readings.*$/,"").replace(/\/$/,"");
+async function fetchAI(){
+  if(S.settings.source!=="http") { R.ai=null; return; }
+  try{
+    const res=await fetch(apiBase()+"/api/forecast",{cache:"no-store"}); const j=await res.json(); R.ai=j;
+    if(j.ok){
+      (j.warnings||[]).forEach(w=>pushEvent(w.level,"AI forecast: "+w.action,w.message,"ai:"+w.message.slice(0,40)));
+      (j.sensor_faults||[]).forEach(f=>pushEvent("warn",f.sensor==="system"?"Several sensors changed at once":f.label+" sensor may be faulty",f.sensor==="system"?f.reading+". Check the logger and power.":"Reading "+f.reading+", expected about "+f.expected+". It "+f.reasons.join(" and ")+".","fault:"+f.sensor));
+      save();
+    }
+  }catch(e){ R.ai={ok:false,error:"Can't reach the AI service at "+apiBase()}; }
+  if(LIVE.has(R.view)) render();
+}
+async function classifyPhoto(file){
+  R.vision={busy:true}; render();
+  try{
+    const res=await fetch(apiBase()+"/api/vision",{method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file});
+    R.vision=await res.json();
+    if(R.vision.label&&R.vision.label!=="healthy"&&R.vision.label!=="uncertain") pushEvent(R.vision.label.includes("late")?"crit":"warn","Photo check: "+R.vision.label.replace("_"," "),R.vision.advice,"vis"+Date.now());
+    S.inspections.unshift({t:Date.now(),level:R.vision.label==="healthy"?"good":R.vision.label==="uncertain"?"info":"warn",result:"AI: "+(R.vision.label||"error").replace("_"," "),signs:"Photo, confidence "+Math.round((R.vision.confidence||0)*100)+"%",note:""});
+    save();
+  }catch(e){ R.vision={error:"Can't reach the AI service at "+apiBase()}; }
+  render();
+}
+
+/* =====================================================================
+   4. CONTROL ENGINE  (Air spec §2 + Soil spec automated overrides)
+   Rules are evaluated independently so simultaneous risks all get handled.
+   ===================================================================== */
+const ACTUATORS = [
+  {k:"fans",label:"Exhaust fans"},{k:"dehum",label:"Dehumidifier"},{k:"shade",label:"Shade netting"},
+  {k:"mist",label:"Misting cooling"},{k:"irrig",label:"Irrigation"},{k:"drain",label:"Substrate drainage"},
+  {k:"rootcool",label:"Root-zone drip cooling"},{k:"acid",label:"Acidifier dosing"},{k:"alkali",label:"Alkaliniser dosing"}
+];
+const ON_WORD={fans:"On",dehum:"On",shade:"Deployed",mist:"Pulsing",irrig:"On",drain:"Engaged",rootcool:"On",acid:"Injecting",alkali:"Injecting"};
+function runRules(r,st){
+  const A={}; ACTUATORS.forEach(a=>A[a.k]={on:false,why:[]});
+  const hits=[];
+  const on=(k,why)=>{A[k].on=true;A[k].why.push(why);};
+  const rule=(id,cond,level,msg,fn)=>{ if(cond){ fn&&fn(); hits.push({id,level,msg}); } };
+  const has=k=>r[k]!=null&&!isNaN(r[k]);
+  rule("R1",has("rh")&&r.rh>85,"crit","High late blight risk detected",()=>{on("fans","RH > 85%");on("dehum","RH > 85%");});
+  rule("R2",st===3&&has("airTemp")&&r.airTemp>22,"crit","High temperature suppressing tuber set",()=>{on("shade","Air > 22 °C in tuber initiation");on("mist","Air > 22 °C in tuber initiation");});
+  rule("R3",st===4&&has("rh")&&r.rh>65,"warn","Bulking: humidity above 65%, venting to harden skins",()=>on("fans","RH > 65% during bulking"));
+  rule("R4",st===3&&has("soilTemp")&&r.soilTemp>21,"crit","Root zone above 21 °C: tuber set failure risk",()=>{on("rootcool","Soil > 21 °C in tuber initiation");on("shade","Soil > 21 °C in tuber initiation");});
+  rule("R5",has("soilO2")&&r.soilO2<8,"crit","Soil anoxia: irrigation halted, drainage engaged",()=>on("drain","Soil O₂ < 8%"));
+  rule("R6",has("ph")&&r.ph<5.0,"crit","Soil pH below 5.0 (aluminium toxicity)",()=>on("alkali","pH < 5.0"));
+  rule("R7",has("ph")&&r.ph>6.8,"crit","Soil pH above 6.8 (scab risk)",()=>on("acid","pH > 6.8"));
+  // derived: top up moisture to the stage's optimal floor unless the root zone is anoxic
+  const ms=specFor("moist",st);
+  if(ms&&has("moist")&&r.moist<ms.g[0]&&!(has("soilO2")&&r.soilO2<8)) on("irrig","Moisture below "+ms.g[0]+"% FC");
+  if(has("soilO2")&&r.soilO2<8){ A.irrig.on=false; A.irrig.why=["Halted: soil O₂ < 8%"]; }
+  // manual overrides
+  for(const a of ACTUATORS){ const o=S.overrides[a.k]; if(o==="on"){A[a.k].on=true;A[a.k].why=["Manual override"];} if(o==="off"){A[a.k].on=false;A[a.k].why=["Manual override: held off"];} }
+  return {A,hits};
+}
+
+/* =====================================================================
+   5. HELPERS, ICONS, CHARTS
+   ===================================================================== */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(k,v)=> v==null||isNaN(v) ? "—" : Number(v).toFixed(P[k]?P[k].d:1);
+const tm=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const dt=t=>new Date(t).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const LVL_TXT={good:"Optimal",warn:"Warning",crit:"Critical",none:"No range"};
+const ICON={
+  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  gauge:'<path d="M4 20V10M9 20V4M14 20v-8M19 20v-5"/>',
+  sliders:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  box:'<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  bell:'<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  chart:'<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.3 14H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9 4.6V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.6 1.6 0 0 0 19.4 9H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
+  therm:'<path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/>',
+  drop:'<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  cloud:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/>',
+  wind:'<path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/>',
+  flask:'<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/>',
+  flame:'<path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3 1-5.5 1-7.5z"/>',
+  sprout:'<path d="M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 14c0-4 3-7 8-7 0 5-3 7-8 7z"/>',
+  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  leaf:'<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 15"/><path d="M5 19c3-4 6-6 10-8"/>',
+  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  chip:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  db:'<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  cal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'
+};
+const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]||""}</svg>`;
+
+function lineChart({series,band,h,w,yLabel=""}){
+  const sm=window.innerWidth<600; w=w||(sm?420:700); h=h||(sm?230:210);
+  const all=series.flatMap(s=>s.pts.map(p=>p.v)).filter(v=>v!=null&&!isNaN(v));
+  if(!all.length) return `<div class="empty">No data yet.</div>`;
+  let lo=Math.min(...all), hi=Math.max(...all);
+  if(band){ lo=Math.min(lo,band[0]); hi=Math.max(hi,Math.min(band[1],hi+ (band[1]-band[0]))); }
+  if(hi-lo<1e-6){ hi+=1; lo-=1; }
+  const pad=(hi-lo)*.12; lo-=pad; hi+=pad; if(lo<0&&Math.min(...all)>=0) lo=Math.max(lo,0);
+  const t0=Math.min(...series.flatMap(s=>s.pts.map(p=>p.t))), t1=Math.max(...series.flatMap(s=>s.pts.map(p=>p.t)));
+  const L=44,Rr=10,T=10,B=26, iw=w-L-Rr, ih=h-T-B;
+  const X=t=>L+(t1===t0?0:(t-t0)/(t1-t0))*iw, Y=v=>T+ih-(v-lo)/(hi-lo)*ih;
+  let g="";
+  for(let i=0;i<=4;i++){ const v=lo+(hi-lo)*i/4, y=Y(v); g+=`<line x1="${L}" x2="${w-Rr}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--ink-3)">${Math.abs(hi-lo)<5?v.toFixed(1):Math.round(v)}</text>`; }
+  for(let i=0;i<=4;i++){ const t=t0+(t1-t0)*i/4; g+=`<text x="${X(t)}" y="${h-6}" text-anchor="${i===0?"start":i===4?"end":"middle"}" font-size="11" fill="var(--ink-3)">${tm(t)}</text>`; }
+  let bd="";
+  if(band){ const y1=Y(Math.min(band[1],hi)), y2=Y(Math.max(band[0],lo)); if(y2>y1) bd=`<rect x="${L}" y="${y1}" width="${iw}" height="${y2-y1}" fill="var(--good)" opacity=".12"/><text x="${w-Rr-4}" y="${y1+13}" text-anchor="end" font-size="11" fill="var(--good)" font-weight="600">optimal</text>`; }
+  const lines=series.map(s=>{ const d=s.pts.filter(p=>p.v!=null).map((p,i)=>(i?"L":"M")+X(p.t).toFixed(1)+","+Y(p.v).toFixed(1)).join(""); const last=s.pts[s.pts.length-1];
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`+(last&&last.v!=null?`<circle cx="${X(last.t)}" cy="${Y(last.v)}" r="3.5" fill="${s.color}"/>`:""); }).join("");
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(yLabel)} trend">${bd}${g}${lines}</svg>`;
+}
+
+function fieldSVG(level){
+  // simple illustrated feed: canopy colour follows soil-moisture state
+  const canopy = level==="crit" ? ["#9a9b3c","#b5a944"] : level==="warn" ? ["#5f8f34","#7aa23f"] : ["#2f7a31","#3f9a3c"];
+  let rows="";
+  const W=800,H=400,hz=150,vx=400;
+  for(let i=-7;i<=7;i++){
+    const xb=vx+i*120;
+    rows+=`<path d="M${vx+i*6},${hz} L${xb-38},${H} L${xb+38},${H} L${vx+i*6+2},${hz}Z" fill="#6b4a2d" opacity=".55"/>`;
+    for(let j=0;j<11;j++){
+      const f=Math.pow(j/10,1.7); const y=hz+8+f*(H-hz); const x=vx+i*6+(xb-(vx+i*6))*((y-hz)/(H-hz)); const r=3+f*26;
+      rows+=`<ellipse cx="${x-r*.5}" cy="${y}" rx="${r}" ry="${r*.62}" fill="${canopy[0]}"/><ellipse cx="${x+r*.45}" cy="${y-r*.2}" rx="${r*.85}" ry="${r*.55}" fill="${canopy[1]}"/>`;
+    }
+  }
+  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9cbe6"/><stop offset="1" stop-color="#e7f0e6"/></linearGradient></defs>
+  <rect width="800" height="400" fill="url(#sky)"/>
+  <path d="M0 120 C120 70 230 95 330 80 S560 40 680 85 800 90 800 90 V160 H0Z" fill="#5d7d74"/>
+  <path d="M0 140 C140 110 260 130 400 118 S640 105 800 128 V170 H0Z" fill="#3f6b3c"/>
+  <rect y="150" width="800" height="250" fill="#5a3f26"/>${rows}</svg>`;
+}
+
+/* =====================================================================
+   6. TICK: read -> classify -> rules -> events
+   ===================================================================== */
+function pushEvent(level,title,detail,key){
+  if(S.events.some(e=>!e.ack&&e.key===key&&e.level===level&&Date.now()-e.t<30*60e3)) return;
+  S.events.unshift({id:Date.now()+Math.random(),t:Date.now(),level,title,detail,key,ack:false});
+  if(S.events.length>200) S.events.length=200;
+}
+const RANK={none:0,good:0,warn:1,crit:2};
+function evaluate(){
+  const st=stageNow().id;
+  for(const p of PARAMS){
+    const c=classify(p.k,R.readings[p.k],st,R.history[p.k]); R.live[p.k]=c;
+    const prev=R.lastLevels[p.k]??"good";
+    if(RANK[c.lvl]>RANK[prev]) pushEvent(c.lvl, p.label+" "+(c.lvl==="crit"?"critical":"out of range"), "Current "+fmt(p.k,R.readings[p.k])+" "+p.unit+" (optimal "+fmtRange(p.k,st)+"). "+c.why+".", p.k);
+    R.lastLevels[p.k]=c.lvl;
+  }
+  const {A,hits}=runRules(R.readings,st); R.actions=A; R.hits=hits;
+  for(const h of hits){ if(!R.lastLevels[h.id]) pushEvent(h.level,h.msg,"Automation rule "+h.id+" fired.",h.id); }
+  ["R1","R2","R3","R4","R5","R6","R7"].forEach(id=>R.lastLevels[id]=hits.some(h=>h.id===id));
+  for(const it of S.stock){ const low=it.qty<it.min; const key="stock"+it.id;
+    if(low&&!R.lastLevels[key]) pushEvent("warn","Stock of "+it.name+" is low","Current quantity: "+it.qty+" "+it.unit+" (minimum "+it.min+" "+it.unit+").",key);
+    R.lastLevels[key]=low; }
+}
+async function tick(first){
+  const r=await readSource();
+  if(r){ R.readings=r; const now=Date.now();
+    for(const p of PARAMS){ const h=R.history[p.k]||(R.history[p.k]=[]);
+      if(r[p.k]!=null){ const last=h[h.length-1];
+        if(!last||now-last.t>=60000||first) h.push({t:now,v:r[p.k]}); else last.v=r[p.k];  // 1-min resolution
+        const cut=now-24*3600e3; while(h.length&&h[0].t<cut) h.shift(); } } }
+  evaluate(); save(); render(true);
+}
+
+/* =====================================================================
+   7. VIEWS
+   ===================================================================== */
+const NAV=[
+  {k:"overview",label:"Overview",icon:"home"},
+  {k:"monitoring",label:"Monitoring",icon:"gauge"},
+  {k:"controls",label:"Controls",icon:"sliders"},
+  {k:"health",label:"Camera & plant health",icon:"cam"},
+  {k:"stock",label:"Stock",icon:"box"},
+  {k:"alerts",label:"Alerts",icon:"bell"},
+  {k:"analytics",label:"Analytics",icon:"chart"},
+  {k:"users",label:"Users",icon:"users"},
+  {k:"settings",label:"Settings",icon:"gear"}
+];
+const LIVE=new Set(["overview","monitoring","controls","alerts","analytics"]);
+const unackCount=()=>S.events.filter(e=>!e.ack&&e.level!=="info").length;
+
+function tile(k){
+  const p=P[k], c=R.live[k]||{lvl:"none"}, st=stageNow().id;
+  return `<div class="card tile ${p.grp==="soil"?"soil":""} ${c.lvl==="crit"?"is-crit":c.lvl==="warn"?"is-warn":""}">
+    <div class="ic">${ic(p.icon,20)}</div>
+    <div style="min-width:0"><div class="lbl">${p.label}</div>
+      <div class="val num">${fmt(k,R.readings[k])}<small>${p.unit}</small></div>
+      <div class="st ${c.lvl}">${LVL_TXT[c.lvl]}</div>
+      <div class="rng">Optimal ${fmtRange(k,st)}</div></div></div>`;
+}
+function cycleCard(){
+  const day=dayNow(), st=stageForDay(day), pct=Math.max(0,Math.min(1,(day-.5)/CYCLE_END));
+  const harvest=new Date(new Date(S.settings.planting+"T00:00:00").getTime()+(CYCLE_END-1)*864e5);
+  const segs=STAGES.map(s=>{
+    const w=(s.to-s.from+1)/CYCLE_END*100; const cls=day>s.to?"done":(day>=s.from?"now":"next");
+    const fill=cls==="now"?`<div class="fill" style="width:${((day-s.from+1)/(s.to-s.from+1)*100).toFixed(1)}%"></div>`:"";
+    return `<div class="seg ${cls}" style="width:${w}%">${fill}<b>${s.name}</b><span>Days ${s.from}–${s.to}</span></div>`;}).join("");
+  const dayTxt = day<1 ? `<div class="cycle-day">–${1-day}<small>days to planting</small></div>` : day>CYCLE_END ? `<div class="cycle-day">${day}<small>days</small></div>` : `<div class="cycle-day num">${day}<small>of ${CYCLE_END} days</small></div>`;
+  return `<section class="card cycle" aria-label="Crop cycle">
+    <div class="cycle-top">${dayTxt}
+      <div><div class="cycle-stage">${st.id&&st.id<=4?"Stage "+st.id+": ":""}${st.name}</div><div class="cycle-focus">${st.focus}</div></div>
+      <div class="cycle-meta">Kinigi, ${esc(S.settings.farm)}<br>Planted ${new Date(S.settings.planting+"T00:00:00").toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})}, harvest from ${harvest.toLocaleDateString([], {day:"numeric",month:"short"})}</div></div>
+    <div class="track-wrap"><div class="track">${segs}</div>${day>=1&&day<=CYCLE_END?`<div class="marker" style="left:calc(${(pct*100).toFixed(2)}% - 1px)" title="Today"></div>`:""}</div>
+    <div class="track-scale"><span>Day 1</span><span>Day 115</span></div></section>`;
+}
+function alertRows(list,max=4){
+  if(!list.length) return `<div class="empty">No alerts. Every reading is inside the Kinigi spec.</div>`;
+  return `<div class="list">${list.slice(0,max).map(e=>`<div class="row"><div class="aic ${e.level}">${e.level==="info"?"i":"!"}</div>
+    <div class="grow"><div class="t">${esc(e.title)}</div><div class="d">${esc(e.detail)}</div></div>
+    <div class="tiny muted num" style="text-align:right">${tm(e.t)}<br><span class="pill ${e.level}" style="margin-top:4px">${e.level==="crit"?"Critical":e.level==="warn"?"Warning":"Info"}</span></div></div>`).join("")}</div>`;
+}
+function camCard(compact){
+  const lvl=(R.live.moist||{}).lvl;
+  return `<div class="card"><div class="card-head"><h2>${ic("cam",18)} Camera view</h2><div class="right"><span class="small"><span class="dot ${S.settings.source==="mock"?"warn":""}"></span>${S.settings.source==="mock"?"Simulated feed":"Live"}</span></div></div>
+    <div class="cam" id="cam">${fieldSVG(lvl)}<div class="cam-tag">${ic("cam",15)} Kinigi block A, rows 1–14</div><div class="cam-ts num" id="camTs">${new Date().toLocaleTimeString()}</div></div>
+    ${compact?`<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-go="health">${ic("leaf",16)} Run plant health check</button></div>`:""}</div>`;
+}
+function healthCard(){
+  const pi=S.settings.source==="mock"?{t:"Simulator",s:"Mock data",l:"warn"}:(R.source.ok?{t:"Raspberry Pi",s:"Online",l:"good"}:{t:"Raspberry Pi",s:"Unreachable",l:"crit"});
+  const items=[["chip",pi.t,pi.s,pi.l],["db","Local storage","Saving on this device","good"],["cam","Camera module",S.settings.source==="mock"?"Placeholder image":"Ready","good"],["wifi","Network",navigator.onLine?"Connected":"Offline",navigator.onLine?"good":"crit"]];
+  return `<div class="card"><div class="card-head"><h2>${ic("shield",18)} System health</h2></div><div class="health">${items.map(([i,t,s,l])=>`<div class="hbox">${ic(i,20)}<div><div class="t">${t}</div><div class="tiny"><span class="dot ${l==="good"?"":l}"></span>${s}</div></div></div>`).join("")}</div></div>`;
+}
+function trendCard(){
+  const keys=["airTemp","rh","soilTemp","moist","ph"]; const k=keys.includes(R.chartKey)?R.chartKey:"airTemp"; const st=stageNow().id; const sp=specFor(k,st);
+  return `<div class="card"><div class="card-head"><h2>${ic("chart",18)} Last 24 hours</h2><div class="right"><div class="seg-ctl" role="group" aria-label="Trend parameter">${keys.map(x=>`<button data-chart="${x}" aria-pressed="${x===k}">${P[x].label.replace(" (4 cm)","").replace("Air temperature","Air temp")}</button>`).join("")}</div></div></div>
+  ${lineChart({series:[{color:P[k].grp==="soil"?"var(--soil)":"var(--leaf)",pts:R.history[k]||[]}],band:sp?.g&&k!=="soilO2"?sp.g:null,yLabel:P[k].label})}
+  <div class="tiny muted">${P[k].label} in ${P[k].unit||"pH units"}. Shaded band is the optimal range for stage ${st||"–"}.</div></div>`;
+}
+function activeActs(){
+  const on=ACTUATORS.filter(a=>R.actions[a.k]?.on);
+  return `<div class="card"><div class="card-head"><h2>${ic("sliders",18)} Automation</h2><div class="right"><button class="btn ghost sm" data-go="controls">Open controls</button></div></div>
+    ${on.length?`<div class="grid g-2">${on.map(a=>`<div class="act on"><div class="grow"><div class="t">${a.label}: ${ON_WORD[a.k]}</div><div class="why">${esc(R.actions[a.k].why.join(", "))}</div></div></div>`).join("")}</div>`:`<div class="small muted">All actuators idle. Nothing needs correcting right now.</div>`}</div>`;
+}
+
+function aiCard(){
+  const head=`<div class="card-head"><h2>${ic("chart",18)} AI forecast</h2><div class="right tiny muted">1 h and 3 h ahead, from the Pi model</div></div>`;
+  if(S.settings.source!=="http") return `<div class="card">${head}<p class="small muted" style="margin:0">Forecasts and sensor-fault detection run on the Raspberry Pi server. Switch the data source to your Pi in Settings to see them here.</p></div>`;
+  const a=R.ai;
+  if(!a) return `<div class="card">${head}<p class="small muted" style="margin:0">Loading forecast…</p></div>`;
+  if(!a.ok) return `<div class="card">${head}<p class="small" style="margin:0;color:var(--warn)">${esc(a.error)}</p></div>`;
+  const keys=["moist","soilTemp","airTemp","rh"];
+  const arrow=(n,f)=>{const d=f-n;return Math.abs(d)<.05?"→":d>0?"↑":"↓"};
+  return `<div class="card">${head}<div class="tbl-wrap"><table><thead><tr><th>Parameter</th><th>Now</th><th>In 1 h</th><th>In 3 h</th></tr></thead><tbody>
+    ${keys.map(k=>{const f=a.forecast[k];const sp=specFor(k,a.stage);const cls=v=>sp?(v>=sp.g[0]&&v<=sp.g[1]?"":"style=\"color:var(--warn);font-weight:700\""):"";
+      return `<tr><td><b>${P[k].label}</b></td><td class="num">${fmt(k,f.now)}</td><td class="num" ${cls(f["1h"])}>${arrow(f.now,f["1h"])} ${fmt(k,f["1h"])}</td><td class="num" ${cls(f["3h"])}>${arrow(f.now,f["3h"])} ${fmt(k,f["3h"])} ${P[k].unit}</td></tr>`}).join("")}
+  </tbody></table></div>
+  ${a.warnings.length?`<div class="list" style="margin-top:8px">${a.warnings.map(w=>`<div class="row"><div class="aic ${w.level}">!</div><div class="grow"><div class="t">${esc(w.action)}</div><div class="d">${esc(w.message)}</div></div></div>`).join("")}</div>`:`<div class="small muted" style="margin-top:8px">No threshold crossings expected in the next 3 hours.</div>`}
+  ${a.sensor_faults.length?`<div class="note" style="margin-top:8px;background:var(--warn-bg);display:block">${a.sensor_faults.map(f=>`<b>${esc(f.label)}</b> ${esc(f.reasons.join(" and "))}${f.sensor==="system"?" ("+esc(f.reading)+"). Check the logger and power, or whether a door was opened.":" (reads "+f.reading+", expected about "+f.expected+"). Check the probe."}`).join("<br>")}</div>`:""}</div>`;
+}
+function photoCard(){
+  const v=R.vision;
+  const body = S.settings.source!=="http" ? `<p class="small muted" style="margin:0">The photo model runs on the Raspberry Pi server. Switch the data source to your Pi in Settings to use it.</p>`
+    : `<p class="small muted" style="margin:0 0 10px">Take a close, well-lit photo of one leaf. The model checks for early blight, late blight or a healthy leaf.</p>
+       <label class="btn primary" style="width:fit-content">${ic("cam",16)} Choose or take photo<input id="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
+       ${v?(v.busy?`<p class="small muted">Analysing…</p>`:v.error?`<p class="small" style="color:var(--crit)">${esc(v.error)}</p>`:
+         `<div class="result ${v.label==="healthy"?"good":v.label==="uncertain"?"info":v.label.includes("late")?"crit":"warn"}" style="margin-top:12px"><h3>${esc(v.label.replace("_"," "))} <span class="small muted">${Math.round(v.confidence*100)}% confident</span></h3><p class="small" style="margin:0">${esc(v.advice)}</p>
+         <p class="tiny muted" style="margin:8px 0 0">${Object.entries(v.probs).map(([k,p])=>k.replace("_"," ")+" "+Math.round(p*100)+"%").join(", ")}</p></div>`):""}`;
+  return `<div class="card"><div class="card-head"><h2>${ic("leaf",18)} AI photo check</h2></div>${body}</div>`;
+}
+const VIEWS={
+overview(){
+  const recent=S.events.slice(0,4);
+  return `${cycleCard()}
+  <div class="tiles">${["airTemp","rh","co2","soilTemp","moist","ph","ec","soilO2"].map(tile).join("")}</div>
+  <div class="grid g-main">${trendCard()}
+    <div class="card"><div class="card-head"><h2>${ic("bell",18)} Recent alerts</h2><div class="right"><button class="btn ghost sm" data-go="alerts">View all</button></div></div>${alertRows(recent)}</div></div>
+  ${aiCard()}
+  <div class="grid g-main">${camCard(true)}<div class="grid" style="align-content:start">${activeActs()}${healthCard()}</div></div>
+  ${S.settings.source==="mock"?`<div class="note">${ic("chip",18)} Sensor values are simulated from the Kinigi spec. Switch to your Raspberry Pi feed in Settings.</div>`:""}`;
+},
+monitoring(){
+  const st=stageNow().id;
+  const table=grp=>`<div class="tbl-wrap"><table><thead><tr><th>Parameter</th><th>Reading</th><th>Optimal (stage ${st||"–"})</th><th>Status</th><th>Reason</th></tr></thead><tbody>
+    ${PARAMS.filter(p=>p.grp===grp).map(p=>{const c=R.live[p.k]||{lvl:"none",why:""};return `<tr><td><b>${p.label}</b></td><td class="num">${fmt(p.k,R.readings[p.k])} ${p.unit}</td><td class="num">${fmtRange(p.k,st)}</td><td><span class="pill ${c.lvl}">${LVL_TXT[c.lvl]}</span></td><td class="small">${esc(c.why)}</td></tr>`}).join("")}
+    ${grp==="soil"?(()=>{const d=+S.settings.rootDepth;const l=d<10?"crit":d<15||d>30?"warn":"good";return `<tr><td><b>Root zone depth</b> <span class="tiny muted">(set in Settings)</span></td><td class="num">${d} cm</td><td>15–30 cm</td><td><span class="pill ${l}">${LVL_TXT[l]}</span></td><td class="small">${l==="crit"?"Root restriction: increase container depth":l==="warn"?"Outside optimal depth":"Within optimal range"}</td></tr>`})():""}
+    </tbody></table></div>`;
+  const matrix=`<div class="tbl-wrap"><table><thead><tr><th>Parameter</th>${STAGES.map(s=>`<th>${s.id}. ${s.name}<br><span class="tiny muted">Days ${s.from}–${s.to}</span></th>`).join("")}</tr></thead><tbody>
+    ${PARAMS.map(p=>`<tr><td><b>${p.label}</b></td>${STAGES.map(s=>{const sp=specFor(p.k,s.id);return `<td class="small num" style="${s.id===st?"background:var(--sprout)":""}">${sp?fmtRange(p.k,s.id)+(sp.c.length?`<br><span class="tiny" style="color:var(--crit)">${sp.c.map(c=>c[0]+" "+c[1]).join(", ")}</span>`:"")+(sp.fluct?`<br><span class="tiny" style="color:var(--crit)">swing > ${sp.fluct}%</span>`:""):`<span class="muted">Not in spec</span>`}</td>`}).join("")}</tr>`).join("")}
+  </tbody></table></div>`;
+  return `<div class="tiles">${PARAMS.map(p=>tile(p.k)).join("")}</div>
+  <div class="grid g-2"><div class="card"><div class="card-head"><h2>${ic("cloud",18)} Air and climate</h2></div>${table("air")}</div>
+  <div class="card"><div class="card-head"><h2>${ic("sprout",18)} Soil and root zone</h2></div>${table("soil")}</div></div>
+  <div class="card"><div class="card-head"><h2>Kinigi spec by stage</h2><div class="right tiny muted">Optimal range, then critical limits. Current stage highlighted.</div></div>${matrix}</div>`;
+},
+controls(){
+  const st=stageNow().id;
+  const acts=ACTUATORS.map(a=>{const s=R.actions[a.k]||{on:false,why:[]}; const o=S.overrides[a.k]||"auto";
+    return `<div class="act ${s.on?"on":""}"><div class="grow"><div class="t">${a.label}</div><div class="why">${s.on?ON_WORD[a.k]:"Off"}${s.why.length?": "+esc(s.why.join(", ")):""}</div></div>
+    <div class="seg-ctl" role="group" aria-label="${a.label} mode">${["auto","on","off"].map(m=>`<button data-ovr="${a.k}:${m}" aria-pressed="${o===m}">${m[0].toUpperCase()+m.slice(1)}</button>`).join("")}</div></div>`;}).join("");
+  const hits=R.hits||[];
+  return `<div class="grid g-main"><div class="card"><div class="card-head"><h2>${ic("sliders",18)} Actuators</h2><div class="right tiny muted">Auto follows the rules below</div></div><div class="grid">${acts}</div></div>
+  <div class="grid" style="align-content:start">
+    <div class="card"><div class="card-head"><h2>Rules firing now</h2></div>${hits.length?`<div class="list">${hits.map(h=>`<div class="row"><div class="aic ${h.level}">!</div><div class="grow"><div class="t">${esc(h.msg)}</div><div class="d">Rule ${h.id}</div></div></div>`).join("")}</div>`:`<div class="small muted">No rule is firing. Conditions are inside the stage ${st||"–"} limits.</div>`}</div>
+    ${S.settings.source==="mock"?`<div class="card"><div class="card-head"><h2>Test a scenario</h2></div><p class="small muted" style="margin:0 0 10px">Push the simulator toward a stress condition and watch the rules respond.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${Object.entries(SCENARIOS).map(([k,v])=>`<button class="btn sm ${R.scenario===k?"primary":""}" data-scn="${k}" aria-pressed="${R.scenario===k}">${v.label}</button>`).join("")}</div></div>`:""}
+  </div></div>
+  <div class="card"><div class="card-head"><h2>Rule set</h2><div class="right tiny muted">From SPEC-KINIGI-AIR-002 §2 and the soil override actions</div></div>
+  <div class="code">STAGE  = day 1–21 Sprouting | 22–50 Vegetative | 51–70 Tuber initiation | 71–115 Tuber bulking
+R1  RH > 85%                                  → exhaust fans ON, dehumidifier ON, alert late blight
+R2  stage 3 AND air temp > 22 °C              → shade netting DEPLOY, misting PULSE, alert tuber set
+R3  stage 4 AND RH > 65%                      → exhaust fans ON (harden skins)
+R4  stage 3 AND soil temp (4 cm) > 21 °C      → root-zone drip cooling ON, shade DEPLOY
+R5  soil O₂ < 8%                              → irrigation HALT, drainage ENGAGE
+R6  pH < 5.0                                  → alkaliniser INJECT (fertigation manifold)
+R7  pH > 6.8                                  → acidifier INJECT (fertigation manifold)
+IRR moisture < stage optimum AND soil O₂ ≥ 8% → irrigation ON
+Rules are evaluated independently, so several can fire at once.</div></div>`;
+},
+health(){
+  const ins=S.inspections;
+  const sign=(id,t,d)=>`<label class="check"><input type="checkbox" name="sign" value="${id}"><span><b>${t}</b><br><span class="small muted">${d}</span></span></label>`;
+  return `<div class="grid g-main">${camCard(false)}
+  <div class="card"><div class="card-head"><h2>${ic("leaf",18)} What a healthy Kinigi plant looks like</h2></div>
+    <div class="list small">
+      <div class="row"><div class="grow"><b>Stem</b>: upright, firm and green; branches support the canopy.</div></div>
+      <div class="row"><div class="grow"><b>Leaves</b>: green, open and firm, not limp or rolled.</div></div>
+      <div class="row"><div class="grow"><b>Canopy</b>: reasonably full and actively growing.</div></div>
+      <div class="row"><div class="grow"><b>Tubers</b>: firm, normally shaped, no soft rot, shrivelling or cracking.</div></div>
+    </div><div class="note" style="margin-top:10px">Healthy means good turgidity, green leaves and upright growth.</div></div></div>
+  ${photoCard()}
+  <div class="grid g-main"><div class="card"><div class="card-head"><h2>Field check</h2><div class="right tiny muted">Tick what you see on the plants</div></div>
+    <form id="checkForm" class="grid" onsubmit="return false">
+      <div class="small" style="font-weight:700;color:var(--good)">Healthy</div>
+      ${sign("healthy","Upright, firm, green","Leaves open and firm, canopy growing")}
+      <div class="small" style="font-weight:700;color:var(--warn);margin-top:4px">Early signs</div>
+      ${sign("droop","Slight drooping","Still green, but leaves lose firmness and hang slightly, often in the heat of the day")}
+      ${sign("curl","Leaf curling or rolling","Plant still green, no yellowing; the plant is cutting leaf area to save water")}
+      <div class="small" style="font-weight:700;color:var(--crit);margin-top:4px">Advanced signs</div>
+      ${sign("wilt","Severe wilting","Leaves and stems hang markedly downward")}
+      ${sign("scorch","Browning or leaf scorch","Brown, dry leaf margins and leaves")}
+      ${sign("stunt","Stunted growth","Reduced leaf expansion, slower overall growth")}
+      <label class="f">Does the plant recover after watering or rain?
+        <select class="inp" name="recover"><option value="untested">Not checked yet</option><option value="yes">Yes, it firms up</option><option value="no">No, it stays wilted</option></select></label>
+      <label class="f">Notes <input class="inp" name="note" placeholder="Row, plant count, anything unusual"></label>
+      <div><button class="btn primary" id="assessBtn">${ic("check",16)} Assess plant</button></div>
+    </form></div>
+    <div class="grid" style="align-content:start"><div id="assessOut"><div class="card"><div class="card-head"><h2>Assessment</h2></div><p class="small muted" style="margin:0">Tick the signs you see and press Assess plant. The result combines your observations with the live soil-moisture reading, because wilting alone is not a diagnosis.</p><div id="soilNow" style="margin-top:12px">${soilNowHTML()}</div></div></div>
+    <div class="card"><div class="card-head"><h2>Inspection log</h2></div>${ins.length?`<div class="list">${ins.slice(0,8).map(i=>`<div class="row"><span class="pill ${i.level}">${esc(i.result)}</span><div class="grow small">${esc(i.signs||"No signs ticked")}${i.note?"<br><span class='muted'>"+esc(i.note)+"</span>":""}</div><div class="tiny muted">${dt(i.t)}</div></div>`).join("")}</div>`:`<div class="small muted">No inspections yet. Your assessments are logged here.</div>`}</div></div></div>`;
+},
+stock(){
+  return `<div class="card"><div class="card-head"><h2>${ic("box",18)} Inventory</h2><div class="right tiny muted">${S.stock.filter(i=>i.qty<i.min).length} item(s) below minimum</div></div>
+  <div class="tbl-wrap"><table><thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Minimum</th><th>Status</th><th>Adjust</th><th></th></tr></thead><tbody>
+  ${S.stock.map(i=>{const low=i.qty<i.min;return `<tr><td><b>${esc(i.name)}</b></td><td class="small">${esc(i.cat)}</td><td class="num">${i.qty} ${esc(i.unit)}</td><td class="num">${i.min} ${esc(i.unit)}</td><td><span class="pill ${low?"warn":"good"}">${low?"Low":"OK"}</span></td>
+    <td style="white-space:nowrap"><button class="btn sm" data-adj="${i.id}:-1" aria-label="Use 1 ${esc(i.unit)}">${ic("minus",14)}</button> <button class="btn sm" data-adj="${i.id}:1" aria-label="Add 1 ${esc(i.unit)}">${ic("plus",14)}</button> <button class="btn sm" data-adj="${i.id}:10">+10</button></td>
+    <td><button class="btn ghost sm" data-del="${i.id}">Remove</button></td></tr>`}).join("")}</tbody></table></div></div>
+  <div class="card"><div class="card-head"><h2>Add item</h2></div>
+  <form id="stockForm" class="grid g-3" onsubmit="return false">
+    <label class="f">Name <input class="inp" name="name" required placeholder="e.g. Urea 46-0-0"></label>
+    <label class="f">Category <select class="inp" name="cat"><option>Seed</option><option>Fertiliser</option><option>Crop protection</option><option>pH correction</option><option>Equipment</option></select></label>
+    <label class="f">Unit <input class="inp" name="unit" value="kg"></label>
+    <label class="f">Quantity <input class="inp" name="qty" type="number" min="0" step="any" value="0"></label>
+    <label class="f">Minimum <input class="inp" name="min" type="number" min="0" step="any" value="0"></label>
+    <div style="display:flex;align-items:flex-end"><button class="btn primary" id="addStock">${ic("plus",16)} Add item</button></div></form></div>`;
+},
+alerts(){
+  const live=PARAMS.filter(p=>["warn","crit"].includes(R.live[p.k]?.lvl)).map(p=>({p,c:R.live[p.k]}));
+  return `<div class="card"><div class="card-head"><h2>Out of range now</h2><div class="right tiny muted">Stage ${stageNow().id||"–"} limits</div></div>
+  ${live.length?`<div class="list">${live.map(({p,c})=>`<div class="row"><div class="aic ${c.lvl}">!</div><div class="grow"><div class="t">${p.label}: ${fmt(p.k,R.readings[p.k])} ${p.unit}</div><div class="d">${esc(c.why)}. Optimal ${fmtRange(p.k,stageNow().id)}.</div></div><span class="pill ${c.lvl}">${LVL_TXT[c.lvl]}</span></div>`).join("")}</div>`:`<div class="small muted">Every reading is inside the spec.</div>`}</div>
+  <div class="card"><div class="card-head"><h2>Alert log</h2><div class="right"><button class="btn sm" id="ackAll">Acknowledge all</button><button class="btn ghost sm" id="clearLog">Clear log</button></div></div>
+  ${S.events.length?`<div class="list">${S.events.slice(0,60).map(e=>`<div class="row" style="${e.ack?"opacity:.55":""}"><div class="aic ${e.level}">!</div><div class="grow"><div class="t">${esc(e.title)}</div><div class="d">${esc(e.detail)}</div></div><div class="tiny muted num">${dt(e.t)}</div>${e.ack?`<span class="pill none">Seen</span>`:`<button class="btn sm" data-ack="${e.id}">Acknowledge</button>`}</div>`).join("")}</div>`:`<div class="empty">The log is empty.</div>`}</div>`;
+},
+analytics(){
+  const k=R.chartKey, st=stageNow().id, sp=specFor(k,st), now=Date.now();
+  const pts=(R.history[k]||[]).filter(p=>p.t>=now-R.chartRange*3600e3);
+  const vals=pts.map(p=>p.v); const inG=sp?vals.filter(v=>v>=sp.g[0]&&v<=sp.g[1]).length:0;
+  const stat=(l,v)=>`<div class="card tile" style="display:block"><div class="lbl">${l}</div><div class="val num" style="font-size:22px">${v}</div></div>`;
+  return `<div class="card"><div class="card-head"><h2>${ic("chart",18)} Sensor history</h2>
+    <div class="right" style="flex-wrap:wrap"><select class="inp" id="anaKey" aria-label="Parameter">${PARAMS.map(p=>`<option value="${p.k}" ${p.k===k?"selected":""}>${p.label}</option>`).join("")}</select>
+    <div class="seg-ctl" role="group" aria-label="Range">${[6,12,24].map(h=>`<button data-rng="${h}" aria-pressed="${R.chartRange===h}">${h} h</button>`).join("")}</div></div></div>
+    ${lineChart({series:[{color:P[k].grp==="soil"?"var(--soil)":"var(--leaf)",pts}],band:sp&&k!=="soilO2"?sp.g:null,h:window.innerWidth<600?260:260,yLabel:P[k].label})}
+    <div class="legend" style="margin-top:6px"><span><i style="background:${P[k].grp==="soil"?"var(--soil)":"var(--leaf)"}"></i>${P[k].label} (${P[k].unit||"pH"})</span><span><i style="background:var(--good);opacity:.35"></i>Optimal for stage ${st||"–"}: ${fmtRange(k,st)}</span></div></div>
+  <div class="tiles">${stat("Average",vals.length?fmt(k,vals.reduce((a,b)=>a+b,0)/vals.length):"—")}${stat("Minimum",vals.length?fmt(k,Math.min(...vals)):"—")}${stat("Maximum",vals.length?fmt(k,Math.max(...vals)):"—")}${stat("Time in optimal",sp&&vals.length?Math.round(inG/vals.length*100)+"%":"—")}${stat("Samples",vals.length)}</div>`;
+},
+users(){
+  return `<div class="card"><div class="card-head"><h2>${ic("users",18)} Team</h2></div><div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+  ${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.role)}</td><td class="small">${esc(u.email)}</td><td><span class="pill ${u.active?"good":"none"}">${u.active?"Active":"Disabled"}</span></td><td style="white-space:nowrap"><button class="btn sm" data-utog="${u.id}">${u.active?"Disable":"Enable"}</button> <button class="btn ghost sm" data-udel="${u.id}">Remove</button></td></tr>`).join("")}
+  </tbody></table></div></div>
+  <div class="card"><div class="card-head"><h2>Add user</h2></div><form id="userForm" class="grid g-3" onsubmit="return false">
+    <label class="f">Full name <input class="inp" name="name" required></label>
+    <label class="f">Email <input class="inp" name="email" type="email"></label>
+    <label class="f">Role <select class="inp" name="role"><option>Field operator</option><option>Agronomist</option><option>Admin</option><option>Viewer</option></select></label>
+    <div><button class="btn primary" id="addUser">${ic("plus",16)} Add user</button></div></form></div>`;
+},
+settings(){
+  const s=S.settings;
+  const sample=JSON.stringify(Object.fromEntries(PARAMS.map(p=>[p.k,+fmt(p.k,R.readings[p.k])||0])),null,2);
+  return `<div class="card"><div class="card-head"><h2>${ic("gear",18)} Farm and crop</h2></div><form id="setForm" class="grid g-3" onsubmit="return false">
+    <label class="f">Farm or block name <input class="inp" name="farm" value="${esc(s.farm)}"></label>
+    <label class="f">Manager <input class="inp" name="manager" value="${esc(s.manager)}"></label>
+    <label class="f">Planting date (day 1) <input class="inp" name="planting" type="date" value="${esc(s.planting)}"></label>
+    <label class="f">Root zone depth (cm) <input class="inp" name="rootDepth" type="number" min="0" max="80" value="${esc(s.rootDepth)}"></label>
+    <label class="f">Theme <select class="inp" name="theme">${["auto","light","dark"].map(t=>`<option ${s.theme===t?"selected":""}>${t}</option>`).join("")}</select></label>
+  </form></div>
+  <div class="card"><div class="card-head"><h2>${ic("chip",18)} Data source</h2><div class="right small"><span class="dot ${R.source.ok?(s.source==="mock"?"warn":""):"crit"}"></span>${esc(R.source.msg)}</div></div>
+  <form id="srcForm" class="grid g-3" onsubmit="return false">
+    <label class="f">Source <select class="inp" name="source"><option value="mock" ${s.source==="mock"?"selected":""}>Simulator (mock data)</option><option value="http" ${s.source==="http"?"selected":""}>Raspberry Pi (HTTP JSON)</option></select></label>
+    <label class="f" style="grid-column:span 1">Endpoint URL <input class="inp" name="url" value="${esc(s.url)}"></label>
+    <label class="f">Refresh every (seconds) <input class="inp" name="interval" type="number" min="1" max="300" value="${esc(s.interval)}"></label>
+  </form>
+  <p class="small muted">The Pi should answer a GET with JSON using these keys. Missing keys show as no data. This published link can't reach devices on your network. Run pi/server.py on the Pi and open http://&lt;pi-address&gt;:8000 instead: the dashboard connects to the sensors and AI models automatically.</p>
+  <div class="code">${esc(sample)}</div></div>
+  <div class="card"><div class="card-head"><h2>Reset</h2></div><p class="small muted" style="margin-top:0">Clears alerts, stock, users, inspections and settings saved on this device.</p><button class="btn" id="resetAll">Reset all data</button></div>`;
+}
+};
+function soilNowHTML(){
+  const c=R.live.moist||{lvl:"none"}, st=stageNow().id;
+  return `<div class="small"><b>Soil moisture now:</b> <span class="num">${fmt("moist",R.readings.moist)}% FC</span> <span class="pill ${c.lvl}">${LVL_TXT[c.lvl]}</span> <span class="muted">(optimal ${fmtRange("moist",st)})</span></div>`;
+}
+
+/* =====================================================================
+   8. PLANT HEALTH ASSESSMENT  (from PLANTS_HEALTH deck)
+   Combines visual signs with the soil-moisture sensor; never diagnoses
+   from wilting alone.
+   ===================================================================== */
+function assess(signs,recover){
+  const st=stageNow().id, ms=specFor("moist",st), m=R.readings.moist;
+  const rng=ms?ms.g[0]+"–"+ms.g[1]+"% FC":"the stage range";
+  const dry=ms&&m!=null&&m<ms.g[0];
+  const has=x=>signs.includes(x);
+  const adv=has("wilt")||has("scorch")||has("stunt"), early=has("droop")||has("curl");
+  const soil=`Soil moisture reads ${fmt("moist",m)}% FC against an optimum of ${rng}.`;
+  const disease=`Potato diseases can also cause wilting. Cut a stem near the base and look for brown vascular rings or ooze, isolate affected plants and call your agronomist.`;
+  if(adv){
+    if(dry||recover==="yes") return {level:"crit",result:"Advanced water stress",text:`${soil} Irrigate now to bring the root zone back to ${rng}, then recheck within a few hours. Keep moisture steady to avoid misshapen tubers.`};
+    if(recover==="no") return {level:"crit",result:"Wilting with moist soil",text:`${soil} The soil isn't dry and plants don't recover after water, so this is likely not water stress. ${disease}`};
+    return {level:"warn",result:"Advanced signs, soil not dry",text:`${soil} Water a few affected plants and recheck. If they firm up, treat as water stress; if they stay wilted, suspect disease. ${disease}`};
+  }
+  if(early){
+    if(dry) return {level:"warn",result:"Early water stress",text:`${soil} Plants are still green but losing firmness. Raise moisture to ${rng} before it progresses to severe wilting or leaf scorch.`};
+    if(recover==="no") return {level:"warn",result:"Possible disease",text:`${soil} Drooping that doesn't recover with moist soil needs a closer look. ${disease}`};
+    return {level:"info",result:"Likely midday heat wilting",text:`${soil} Light drooping in the hottest hours is common. Check again early in the morning: firm plants at dawn need no action. Air temperature now is ${fmt("airTemp",R.readings.airTemp)} °C.`};
+  }
+  if(has("healthy")) return {level:"good",result:"Healthy plant",text:`Good turgidity, green leaves and upright growth. ${soil}`};
+  return null;
+}
+
+/* =====================================================================
+   9. RENDER + EVENTS
+   ===================================================================== */
+function renderChrome(){
+  const n=unackCount();
+  $("#nav").innerHTML=NAV.map(x=>`<button data-go="${x.k}" ${R.view===x.k?'aria-current="page"':""}>${ic(x.icon)}<span>${x.label}</span>${x.k==="alerts"&&n?`<span class="badge">${n}</span>`:""}</button>`).join("");
+  const b=$("#bellBadge"); b.hidden=!n; b.textContent=n;
+  $("#srcStatus").innerHTML=`<span class="dot ${R.source.ok?(S.settings.source==="mock"?"warn":""):"crit"}"></span>${S.settings.source==="mock"?"Simulator":R.source.ok?"Pi connected":"Pi offline"}`;
+  $("#sideFoot").innerHTML=`Signed in as <b style="color:#fff">${esc(S.settings.manager)}</b><br>Kinigi module v2`;
+  const st=stageNow();
+  $("#pageTitle").textContent=NAV.find(x=>x.k===R.view).label;
+  $("#pageSub").textContent=R.view==="overview"?`Welcome back, ${S.settings.manager}. Day ${Math.max(dayNow(),0)}, ${st.name.toLowerCase()}.`:`${S.settings.farm}, stage ${st.id&&st.id<=4?st.id:"–"}`;
+}
+function render(soft){
+  renderChrome();
+  const a=document.activeElement;
+  if(soft && (!LIVE.has(R.view) || (a&&$("#view").contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))){
+    const ts=$("#camTs"); if(ts) ts.textContent=new Date().toLocaleTimeString();
+    const sn=$("#soilNow"); if(sn) sn.innerHTML=soilNowHTML();
+    return;
+  }
+  $("#view").innerHTML=VIEWS[R.view]();
+}
+function go(v){ if(!VIEWS[v]) v="overview"; R.view=v; if(location.hash!=="#"+v) history.replaceState(null,"","#"+v); $("#app").classList.remove("open"); render(); window.scrollTo(0,0); }
+function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2200); }
+function applyTheme(){ const t=S.settings.theme; if(t==="auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme=t; }
+let timer=null;
+function startTimer(){ clearInterval(timer); timer=setInterval(()=>tick(false),Math.max(1,+S.settings.interval||3)*1000); }
+
+document.addEventListener("click",e=>{
+  const el=e.target.closest("button,[data-go]"); if(!el) return;
+  const d=el.dataset;
+  if(d.go){ go(d.go); return; }
+  if(d.chart){ R.chartKey=d.chart; render(); return; }
+  if(d.rng){ R.chartRange=+d.rng; render(); return; }
+  if(d.ovr){ const [k,m]=d.ovr.split(":"); if(m==="auto") delete S.overrides[k]; else S.overrides[k]=m; evaluate(); save(); render(); return; }
+  if(d.scn){ R.scenario=d.scn; toast("Scenario: "+SCENARIOS[d.scn].label); tick(false); return; }
+  if(d.adj){ const [id,n]=d.adj.split(":").map(Number); const it=S.stock.find(i=>i.id===id); it.qty=Math.max(0,+(it.qty+n).toFixed(2)); evaluate(); save(); render(); return; }
+  if(d.del){ S.stock=S.stock.filter(i=>i.id!==+d.del); save(); render(); return; }
+  if(d.ack){ const ev=S.events.find(x=>String(x.id)===d.ack); if(ev) ev.ack=true; save(); render(); return; }
+  if(d.utog){ const u=S.users.find(x=>x.id===+d.utog); u.active=!u.active; save(); render(); return; }
+  if(d.udel){ S.users=S.users.filter(x=>x.id!==+d.udel); save(); render(); return; }
+  switch(el.id){
+    case "menuBtn": $("#app").classList.add("open"); break;
+    case "bell": go("alerts"); break;
+    case "ackAll": S.events.forEach(x=>x.ack=true); save(); render(); toast("All alerts acknowledged"); break;
+    case "clearLog": S.events=[]; save(); render(); break;
+    case "assessBtn": {
+      const f=$("#checkForm"); const signs=[...f.querySelectorAll('input[name=sign]:checked')].map(i=>i.value);
+      const r=assess(signs,f.recover.value);
+      if(!r){ toast("Tick at least one sign first"); break; }
+      const names={healthy:"Healthy",droop:"Slight drooping",curl:"Leaf curling",wilt:"Severe wilting",scorch:"Leaf scorch",stunt:"Stunted"};
+      S.inspections.unshift({t:Date.now(),level:r.level,result:r.result,signs:signs.map(s=>names[s]).join(", "),note:f.note.value.trim()});
+      if(r.level==="crit"||r.level==="warn") pushEvent(r.level,"Field check: "+r.result,r.text.slice(0,160),"insp"+Date.now());
+      save(); render();
+      $("#assessOut").innerHTML=`<div class="result ${r.level}"><h3>${esc(r.result)}</h3><p class="small" style="margin:0">${esc(r.text)}</p><p class="tiny muted" style="margin:10px 0 0">Don't diagnose from wilting alone. Check the whole plant: stem position, leaf firmness and leaf colour.</p></div>`;
+      break; }
+    case "addStock": { const f=$("#stockForm"); if(!f.name.value.trim()){ f.name.focus(); break; }
+      S.stock.push({id:Date.now(),name:f.name.value.trim(),cat:f.cat.value,unit:f.unit.value.trim()||"unit",qty:+f.qty.value||0,min:+f.min.value||0}); evaluate(); save(); render(); toast("Item added"); break; }
+    case "addUser": { const f=$("#userForm"); if(!f.name.value.trim()){ f.name.focus(); break; }
+      S.users.push({id:Date.now(),name:f.name.value.trim(),email:f.email.value.trim(),role:f.role.value,active:true}); save(); render(); toast("User added"); break; }
+    case "resetAll": if(confirm("Reset all data saved on this device?")){ try{localStorage.removeItem(LS);}catch(e){} location.reload(); } break;
+  }
+});
+$("#scrim").addEventListener("click",()=>$("#app").classList.remove("open"));
+document.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.id==="photoIn"&&t.files[0]){ classifyPhoto(t.files[0]); return; }
+  if(t.id==="anaKey"){ R.chartKey=t.value; t.blur(); render(); return; }
+  if(t.form&&t.form.id==="setForm"){
+    const prevPlant=S.settings.planting;
+    S.settings[t.name]= t.type==="number" ? +t.value : t.value;
+    if(t.name==="planting"&&t.value!==prevPlant){ R.readings={}; R.lastLevels={}; seedHistory(); tick(true); }
+    if(t.name==="theme") applyTheme();
+    evaluate(); save(); renderChrome(); toast("Saved"); return;
+  }
+  if(t.form&&t.form.id==="srcForm"){
+    S.settings[t.name]= t.type==="number" ? +t.value : t.value; save();
+    if(t.name==="source"&&t.value==="mock"){ R.readings={}; }
+    startTimer(); tick(false); fetchAI(); toast("Saved"); return;
+  }
+});
+window.addEventListener("hashchange",()=>go(location.hash.slice(1)));
+function clock(){ const n=new Date(); $("#clock").textContent=n.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short"})+", "+n.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); }
+
+// boot
+applyTheme();
+R.view=VIEWS[location.hash.slice(1)]?location.hash.slice(1):"overview";
+seedHistory();
+// prime levels from the seeded data so a normal start doesn't flood the log
+(function(){ const r={}; for(const p of PARAMS){ const h=R.history[p.k]; r[p.k]=h[h.length-1].v; } R.readings=r; const st=stageNow().id;
+  for(const p of PARAMS) R.lastLevels[p.k]=classify(p.k,r[p.k],st,R.history[p.k]).lvl;
+  if(!S.events.length) S.events.push({id:1,t:Date.now()-3600e3,level:"info",title:"Monitoring started",detail:"Kinigi module v2 loaded with "+PARAMS.length+" sensor channels.",key:"boot",ack:false}); })();
+tick(true); startTimer(); clock(); setInterval(clock,15000);
+setInterval(fetchAI,60000); fetchAI();
+// served from the Pi itself? switch to the live feed automatically the first time
+(async()=>{ if(S.settings.source!=="mock"||S.settings.autoPi===false||!/^https?:$/.test(location.protocol)) return;
+  try{ const c=new AbortController(); setTimeout(()=>c.abort(),1500);
+    const r=await fetch(location.origin+"/api/actuators",{signal:c.signal}); if(!r.ok) return; await r.json();
+    S.settings.source="http"; S.settings.url=location.origin+"/api/readings"; S.settings.autoPi=false; save(); startTimer(); tick(false); fetchAI(); toast("Connected to the Raspberry Pi");
+  }catch(e){} })();
+</script>
+</body>
+</html>

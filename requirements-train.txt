@@ -1,0 +1,11 @@
+# training machine (laptop / Colab). Versions used for the shipped models.
+torch>=2.2
+torchvision>=0.17
+timm==1.0.30
+onnx
+scikit-learn==1.8.0
+lightgbm==4.7.0
+pandas>=2.2
+numpy>=1.26
+joblib
+pillow

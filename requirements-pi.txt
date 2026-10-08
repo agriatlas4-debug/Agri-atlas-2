@@ -1,0 +1,10 @@
+# Raspberry Pi 4/5 (64-bit Raspberry Pi OS). No PyTorch needed.
+onnxruntime>=1.17
+scikit-learn==1.8.0     # must match the version that trained forecast_bundle.joblib
+lightgbm==4.7.0
+pandas>=2.2
+numpy>=1.26
+joblib
+pillow
+# hardware (install what you use)
+# gpiozero picamera2 minimalmodbus adafruit-circuitpython-bme280 adafruit-circuitpython-scd30

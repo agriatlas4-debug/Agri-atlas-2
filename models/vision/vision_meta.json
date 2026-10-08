@@ -1,0 +1,78 @@
+{
+ "classes": [
+  "early_blight",
+  "healthy",
+  "late_blight"
+ ],
+ "img_size": 224,
+ "mean": [
+  0.485,
+  0.456,
+  0.406
+ ],
+ "std": [
+  0.229,
+  0.224,
+  0.225
+ ],
+ "arch": "mobilenetv3_large_100",
+ "mode": "head",
+ "val_acc": 0.9969040155410767,
+ "test_accuracy": 0.9907120743034056,
+ "test_report": {
+  "early_blight": {
+   "precision": 1.0,
+   "recall": 0.9933333333333333,
+   "f1-score": 0.9966555183946488,
+   "support": 150.0
+  },
+  "healthy": {
+   "precision": 0.8846153846153846,
+   "recall": 1.0,
+   "f1-score": 0.9387755102040817,
+   "support": 23.0
+  },
+  "late_blight": {
+   "precision": 1.0,
+   "recall": 0.9866666666666667,
+   "f1-score": 0.9932885906040269,
+   "support": 150.0
+  },
+  "accuracy": 0.9907120743034056,
+  "macro avg": {
+   "precision": 0.9615384615384616,
+   "recall": 0.9933333333333333,
+   "f1-score": 0.9762398730675858,
+   "support": 323.0
+  },
+  "weighted avg": {
+   "precision": 0.9917837580376279,
+   "recall": 0.9907120743034056,
+   "f1-score": 0.9909704429860534,
+   "support": 323.0
+  }
+ },
+ "confusion_matrix": [
+  [
+   149,
+   1,
+   0
+  ],
+  [
+   0,
+   23,
+   0
+  ],
+  [
+   0,
+   2,
+   148
+  ]
+ ],
+ "splits": {
+  "train": 1506,
+  "val": 323,
+  "test": 323
+ },
+ "train_seconds": 138
+}
