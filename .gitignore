@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Runtime logs / databases
+data/*.db
+data/*.sqlite*
+
+# Camera captures
+data/captures/

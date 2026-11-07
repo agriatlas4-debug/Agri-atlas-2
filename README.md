@@ -44,25 +44,68 @@ forecast/simulate_data.py     synthetic Kinigi greenhouse generator (bootstrap o
 forecast/features.py          features shared by training and runtime
 forecast/train_forecast.py    forecaster + fault detector training and evaluation
 forecast/predict_forecast.py  runtime: forecasts, early warnings, sensor faults
-pi/server.py                  HTTP API + dashboard + 5-min logger + rule engine
+pi/server.py                  HTTP API + WebSocket live feed + dashboard + 5-min logger + rule engine
 pi/controller.py              Kinigi rules R1–R7 → relays (gpiozero)
 pi/sensors.py                 hardware readers with simulator fallback
 pi/capture_dataset.py         collect labelled Kinigi photos
-pi/static/agri-atlas.html     dashboard (auto-connects when served from the Pi)
+pi/web/templates/             HTML pages (index, monitoring, controls, …)
+pi/web/assets/css/            design tokens, base, layout and component styles
+pi/web/assets/js/core/        shared state, spec, API, rules, charts and shell
+pi/web/assets/js/pages/       one ES module per page
 models/                       trained models (ready to use)
 ```
+
+## Dashboard pages
+
+| URL | Page |
+|---|---|
+| `/` | Overview: crop cycle, headline readings, trend, AI forecast, camera |
+| `/monitoring` | Every sensor channel against the Kinigi spec, stage by stage |
+| `/controls` | Actuator states, manual overrides, rule set and simulator scenarios |
+| `/health` | Live camera, AI leaf-photo check and field assessment log |
+| `/stock` | Inventory, minimum levels and low-stock alerts |
+| `/alerts` | Out-of-range readings and the acknowledgement log |
+| `/analytics` | History, optimal-band tracking and summary statistics |
+| `/users` | Team members, roles and access state |
+| `/settings` | Farm identity, planting date, theme and data source |
+
+The pages share `pi/web/assets/css/` and `pi/web/assets/js/core/`; each page
+loads one small module from `pi/web/assets/js/pages/`. The Pi server maps the
+clean URLs above to the matching template in `pi/web/templates/` and serves
+`/assets/...` directly. See `pi/web/README.md` for the file map and how to add a
+page.
+
+Live readings are pushed over WebSocket (`/ws`) every `AGRI_STREAM_SECONDS`
+(default `1`); the dashboard reconnects automatically and falls back to HTTP
+polling if the socket drops.
 
 ## Run on the Raspberry Pi
 
 ```bash
 pip install -r requirements-pi.txt
-AGRI_PLANTING=2026-08-10 python pi/server.py        # add AGRI_SIMULATE=1 to test without sensors
+# Set a private, long token before enabling physical relay overrides.
+AGRI_CONTROL_TOKEN='replace-with-a-long-random-secret' AGRI_PLANTING=2026-08-10 python pi/server.py
+# Add AGRI_SIMULATE=1 to test without hardware; manual overrides still won't drive relays.
+# live WebSocket push interval: AGRI_STREAM_SECONDS=1 (default)
 # open http://<pi-address>:8000
 ```
 
-The dashboard switches to the live feed by itself and shows the **AI forecast** card (Overview) and **AI photo check** (Camera & plant health). Forecasts need at least 1 hour of logged data; 12 hours gives the fault detector full context.
+The dashboard switches to the live feed by itself and shows the **AI forecast** card (Overview) and **AI photo check** (Camera & plant health). Forecasts need at least 1 hour of logged data (13 samples at 5-minute intervals); 12 hours gives the fault detector full context. Hardware fallbacks are identified in Settings so simulated channels are not mistaken for sensor readings.
 
-API: `GET /api/readings`, `GET /api/forecast`, `POST /api/vision` (image bytes), `GET /api/vision/camera`, `GET /api/actuators`.
+API: `GET /ws` (WebSocket live feed), `GET /api/readings`, `GET /api/forecast`, `GET /api/actuators`, `POST /api/actuators` (manual mode; requires `X-Agri-Control-Token`), `POST /api/vision` (image bytes), `GET /api/vision/camera`, and `GET /api/vision/stream` (MJPEG).
+
+Enter the same `AGRI_CONTROL_TOKEN` on the Settings page to enable physical manual controls; the browser keeps it only for the current session. Controls are disabled if the Pi token is unset. Keep the server on a trusted private network. Irrigation has a hard interlock when soil O₂ is below 8% or unavailable, and acid/alkali cannot run together. The Pi logs readings to both `data/agri-atlas.db` and the CSV export `data/sensor_log.csv`.
+
+Camera analysis runs against a fresh Pi-camera capture or an uploaded photo. The current label, confidence, class probabilities and advice are held in browser memory only; neither images nor camera predictions are written to disk. The live video stream itself is not continuously classified.
+
+For the systemd service, add the token with `sudo systemctl edit agri-atlas-2`:
+
+```ini
+[Service]
+Environment="AGRI_CONTROL_TOKEN=replace-with-a-long-random-secret"
+```
+
+Then run `sudo systemctl daemon-reload && sudo systemctl restart agri-atlas-2` and enter that token in the dashboard Settings page. Do not commit the real token to the repository.
 
 Edit `pi/sensors.py` (register maps, calibration) and `RELAY_PINS` in `pi/controller.py` to match your wiring.
 

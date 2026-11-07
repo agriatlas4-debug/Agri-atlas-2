@@ -1,98 +1,384 @@
 """
 Sensor layer for the Raspberry Pi.
-Each reader returns a float or None. If the hardware library is missing (or
-AGRI_SIMULATE=1), a built-in simulator is used so the server still runs.
 
-Suggested hardware (edit the read_* functions to match yours):
-  Air temp / RH ........ BME280 (I2C)            -> adafruit-circuitpython-bme280
-  CO2 .................. SCD30 / SCD41 (I2C)     -> adafruit-circuitpython-scd30
-  Air O2 ............... Grove O2 / DFRobot O2   -> I2C or ADS1115 analog
-  NH3, CO/CH4 .......... MQ-137, MQ-7 / MQ-4     -> ADS1115 analog (calibrate R0!)
-  Soil temp (4 cm) ..... DS18B20 (1-wire)        -> /sys/bus/w1/devices
-  Soil moisture, EC, pH,
-  N, P, K .............. 7-in-1 RS485 soil probe -> minimalmodbus (USB-RS485)
-  Soil O2 .............. Apogee SO-110 or similar -> ADS1115 analog
+The hardware in the Kinigi prototype is:
+  Air temp / RH ........ DHT11 (GPIO4)
+  Air quality .......... MQ135 D0 (GPIO27) + A0 (ADS1115 A0)
+  CO2 .................. MQ135 estimate
+  Soil ................. 7-in-1 RS485 probe via HW-97 (MAX485) on the GPIO
+                         UART: DI=pin 8, RO=pin 10, RE+DE=GPIO17. 9600 8N1,
+                         slave 1. Direction pin: HIGH = transmit.
+  Soil temperature ..... included in the RS485 probe
+
+Any sensor that cannot be opened falls back to the built-in simulator, so the
+server still runs while hardware is being wired. Set AGRI_SIMULATE=1 to force
+simulation for every sensor.
+
+Environment overrides:
+  AGRI_DHT_PIN=4  AGRI_MQ135_D0_PIN=27
+  AGRI_NPK_PORT=/dev/serial0  AGRI_NPK_BAUD=9600  AGRI_NPK_ADDRESS=1
+  AGRI_RS485_DE_PIN=17
+  AGRI_MQ135_R0=103.7
 """
-import glob, math, os, random, time
+import math
+import os
+import random
+import statistics
+import threading
+import time
 
 SIMULATE = os.environ.get("AGRI_SIMULATE", "0") == "1"
+
+DHT_PIN = int(os.environ.get("AGRI_DHT_PIN", "4"))
+MQ135_D0_PIN = int(os.environ.get("AGRI_MQ135_D0_PIN", "27"))
+ADS_ADDRESS = 0x48
+
+# MQ135 calibration from the old agri-atlas config (clean air, 2026-10-10).
+MQ135_RL = 10.0
+MQ135_R0 = float(os.environ.get("AGRI_MQ135_R0", "103.7"))
+MQ135_VCC = 5.0
+MQ135_DIVIDER = 2.0
+
+# 7-in-1 soil probe behind an HW-97 (MAX485) module on the GPIO UART.
+# RE and DE are jumpered together and driven by one GPIO: HIGH transmits,
+# LOW receives. /dev/serial0 is the GPIO UART (see config.txt enable_uart).
+NPK_PORT = os.environ.get("AGRI_NPK_PORT", "/dev/serial0")
+NPK_BAUD = int(os.environ.get("AGRI_NPK_BAUD", "9600"))
+NPK_ADDRESS = int(os.environ.get("AGRI_NPK_ADDRESS", "1"))
+RS485_DE_PIN = int(os.environ.get("AGRI_RS485_DE_PIN", "17"))
+
 _hw = {}
+_hw_lock = threading.Lock()
+_failed_at = {}
+
+_sim = {}
+_sim_lock = threading.Lock()
+
+_dht_lock = threading.Lock()
+_dht_at = 0.0
+_dht_value = None
+_dht_started = False
+_dht_stop = False
+
+_adc_lock = threading.Lock()
+_adc_chans = {}
+
+_npk_lock = threading.Lock()
+_npk_at = 0.0
+_npk_value = None
+_npk_warn_at = float("-inf")  # -inf, not 0: uptime can be < 300 s at boot
+
+_rs485_de = None
+_rs485_de_failed = False
 
 
-def _try(name, fn):
+def _rs485_driver():
+    """Direction pin for the MAX485. RE/DE are tied: HIGH = transmit."""
+    global _rs485_de, _rs485_de_failed
+    if _rs485_de is not None or _rs485_de_failed or SIMULATE:
+        return _rs485_de
+    try:
+        from gpiozero import DigitalOutputDevice
+        _rs485_de = DigitalOutputDevice(RS485_DE_PIN, initial_value=False)
+    except Exception as e:
+        _rs485_de_failed = True
+        print(f"[sensors] RS485 direction pin GPIO{RS485_DE_PIN} unavailable ({e}); probe disabled")
+    return _rs485_de
+
+
+def _get_hw(name, factory, retry=30.0):
+    """Open a device once, retrying occasionally if it was not present."""
     if SIMULATE:
         return None
+    with _hw_lock:
+        if name in _hw:
+            return _hw[name]
+        last = _failed_at.get(name)
+        if last is not None and time.monotonic() - last < retry:
+            return None
     try:
-        if name not in _hw:
-            _hw[name] = fn()
-        return _hw[name]
-    except Exception as e:  # hardware missing -> simulator
+        obj = factory()
+    except Exception as e:
+        with _hw_lock:
+            _failed_at[name] = time.monotonic()
         print(f"[sensors] {name} unavailable ({e}); using simulator")
-        _hw[name] = None
         return None
+    with _hw_lock:
+        _hw[name] = obj
+    return obj
 
 
-def _bme():
-    import board, adafruit_bme280.basic as b
-    return b.Adafruit_BME280_I2C(board.I2C(), address=0x76)
+def _make_dht():
+    import adafruit_dht
+    import board
+    return adafruit_dht.DHT11(getattr(board, f"D{DHT_PIN}"))
 
 
-def _scd():
-    import board, adafruit_scd30
-    return adafruit_scd30.SCD30(board.I2C())
+def _make_mq135_d0():
+    from gpiozero import DigitalInputDevice
+    return DigitalInputDevice(MQ135_D0_PIN, pull_up=None, active_state=True)
 
 
-def _soil_probe():
-    import minimalmodbus
-    inst = minimalmodbus.Instrument(os.environ.get("AGRI_RS485", "/dev/ttyUSB0"), 1)
-    inst.serial.baudrate = 4800; inst.serial.timeout = 1
-    return inst
+def _make_ads():
+    import adafruit_ads1x15.ads1115 as ADS
+    import board
+    import busio
+    return ADS.ADS1115(busio.I2C(board.SCL, board.SDA), address=ADS_ADDRESS)
 
 
-def _ds18b20():
-    paths = glob.glob("/sys/bus/w1/devices/28-*/w1_slave")
-    if not paths:
-        raise RuntimeError("no DS18B20 found")
-    return paths[0]
+def _dht_loop():
+    """Read the DHT11 in the background so a missing/busy sensor cannot hang the API."""
+    global _dht_at, _dht_value
+    while not _dht_stop:
+        dev = _get_hw("dht11", _make_dht, retry=60.0)
+        if dev is None:
+            time.sleep(30.0)
+            continue
+        try:
+            t, h = dev.temperature, dev.humidity
+            if t is not None and h is not None:
+                with _dht_lock:
+                    _dht_at = time.monotonic()
+                    _dht_value = (round(float(t), 1), round(float(h), 1))
+        except Exception:
+            pass  # DHT11 checksum errors are normal; try again shortly
+        time.sleep(2.5)
 
 
-# ---------------- simulator (Kinigi-like values with a daily cycle) ----------------
-_sim = {}
+def _read_dht():
+    """Latest DHT11 reading, or None until the background reader has one."""
+    global _dht_started
+    start = False
+    with _dht_lock:
+        if not _dht_started:
+            _dht_started = True
+            start = True
+        if _dht_value is not None and time.monotonic() - _dht_at < 10.0:
+            return _dht_value
+    if start:
+        # Import the Adafruit modules in the caller's thread first; importing
+        # them inside the worker can trip Python's import-lock deadlock check.
+        try:
+            import adafruit_dht  # noqa: F401
+            import board  # noqa: F401
+        except Exception:
+            pass
+        threading.Thread(target=_dht_loop, name="dht11", daemon=True).start()
+    return None
+
+
+def _adc_voltage(channel):
+    """Median voltage from an ADS1115 single-ended channel, or None."""
+    adc = _get_hw("ads1115", _make_ads)
+    if adc is None:
+        return None
+    with _adc_lock:
+        try:
+            if channel not in _adc_chans:
+                from adafruit_ads1x15.analog_in import AnalogIn
+                _adc_chans[channel] = AnalogIn(adc, channel)
+            chan = _adc_chans[channel]
+            values = []
+            for _ in range(3):
+                values.append(chan.voltage)
+                time.sleep(0.01)
+            return statistics.median(values)
+        except Exception:
+            return None
+
+
+def _mq135_ppm():
+    """Approximate CO2 ppm from the MQ135 datasheet curve, or None."""
+    v = _adc_voltage(0)
+    if v is None:
+        return None
+    v *= MQ135_DIVIDER
+    if v <= 0 or v >= MQ135_VCC:
+        return None
+    rs = MQ135_RL * (MQ135_VCC - v) / v
+    ratio = rs / MQ135_R0
+    if ratio <= 0:
+        return None
+    return 116.6 * (ratio ** -2.77)
+
+
+def _mq135_alert():
+    dev = _get_hw("mq135_d0", _make_mq135_d0)
+    if dev is None:
+        return False
+    try:
+        return dev.value == 0  # D0 is active-low
+    except Exception:
+        return False
 
 
 def _simval(key, base, amp, noise, phase=9):
     h = time.localtime().tm_hour + time.localtime().tm_min / 60
     v = base + amp * math.sin(2 * math.pi * (h - phase) / 24) + random.gauss(0, noise)
-    prev = _sim.get(key, v); v = prev + (v - prev) * 0.3; _sim[key] = v
+    with _sim_lock:
+        prev = _sim.get(key, v)
+        v = prev + (v - prev) * 0.3
+        _sim[key] = v
     return round(v, 2)
+
+
+def _crc16(data):
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def _read_npk():
+    """Read the 7-in-1 RS485 probe. Cached for 15 s; None when not connected."""
+    global _npk_at, _npk_value, _npk_warn_at
+    if SIMULATE:
+        return None
+    now = time.monotonic()
+    with _npk_lock:
+        if now - _npk_at < 15.0:
+            return _npk_value
+        _npk_at = now
+        request = bytes([NPK_ADDRESS, 0x03, 0x00, 0x00, 0x00, 0x07])
+        request += _crc16(request).to_bytes(2, "little")
+        de = _rs485_driver()
+        if de is None:
+            _npk_value = None
+            return None
+        try:
+            import serial
+            with serial.Serial(NPK_PORT, NPK_BAUD, timeout=1) as port:
+                port.reset_input_buffer()
+                de.on()               # drive the bus
+                port.write(request)
+                port.flush()          # bytes handed to the UART
+                time.sleep(0.002)     # last stop bit still shifting at 9600 baud
+                de.off()              # release the bus before listening
+                response = port.read(19)
+        except Exception as e:
+            if now - _npk_warn_at > 300:
+                print(f"[sensors] NPK probe unavailable ({e}); using simulator")
+                _npk_warn_at = now
+            _npk_value = None
+            return None
+        finally:
+            try:
+                de.off()              # never leave the driver enabled
+            except Exception:
+                pass
+        if len(response) != 19:
+            if now - _npk_warn_at > 300:
+                seen = response.hex() or "no reply"
+                print(f"[sensors] NPK probe silent ({len(response)} bytes: {seen}); "
+                      "check A/B wiring, DE/RE and probe power")
+                _npk_warn_at = now
+            _npk_value = None
+            return None
+        if response[1] != 0x03 or response[2] != 14:
+            if now - _npk_warn_at > 300:
+                print(f"[sensors] NPK probe framing error ({response.hex()})")
+                _npk_warn_at = now
+            _npk_value = None
+            return None
+        if _crc16(response[:-2]) != int.from_bytes(response[-2:], "little"):
+            if now - _npk_warn_at > 300:
+                print(f"[sensors] NPK probe CRC error ({response.hex()})")
+                _npk_warn_at = now
+            _npk_value = None
+            return None
+        moisture, temp, ec, ph, n, p, k = (
+            int.from_bytes(response[i:i + 2], "big") for i in range(3, 17, 2)
+        )
+        _npk_value = {
+            "moisture": moisture / 10.0,
+            "temperature": temp / 10.0,
+            "ec": ec / 1000.0,  # uS/cm -> mS/cm
+            "ph": ph / 10.0,
+            "n": float(n),
+            "p": float(p),
+            "k": float(k),
+        }
+        return _npk_value
 
 
 def read_all():
     r = {}
-    bme = _try("bme280", _bme)
-    if bme:
-        r["airTemp"], r["rh"] = round(bme.temperature, 2), round(bme.relative_humidity, 1)
+
+    climate = _read_dht()
+    if climate:
+        r["airTemp"], r["rh"] = climate
     else:
-        r["airTemp"], r["rh"] = _simval("airTemp", 17.5, 3, .1), _simval("rh", 70, -6, .4)
-    scd = _try("scd30", _scd)
-    r["co2"] = round(scd.CO2, 0) if scd and scd.data_available else _simval("co2", 900, -200, 5)
-    r["o2"] = _simval("o2", 20.6, 0, .02)              # TODO: replace with your O2 sensor
-    r["nh3"] = max(0, _simval("nh3", .3, 0, .02))      # TODO: MQ-137 via ADS1115 (needs calibration)
-    r["gas"] = 0.0                                     # TODO: MQ-7 / MQ-4 via ADS1115
-    w1 = _try("ds18b20", _ds18b20)
-    if w1:
-        raw = open(w1).read(); r["soilTemp"] = round(int(raw.split("t=")[-1]) / 1000, 2)
+        r["airTemp"] = _simval("airTemp", 17.5, 3, .1)
+        r["rh"] = _simval("rh", 70, -6, .4)
+
+    air_ppm = _mq135_ppm()
+    co2 = air_ppm if air_ppm is not None else _simval("co2", 900, -200, 5)
+    r["co2"] = round(float(co2), 0)
+
+    r["o2"] = _simval("o2", 20.6, 0, .02)
+    r["nh3"] = max(0, _simval("nh3", .3, 0, .02))
+    r["gas"] = None  # No CO/CH4 sensor is installed; don't present a false zero.
+
+    npk = _read_npk()
+    if npk:
+        r["soilTemp"] = npk["temperature"]
+        r["moist"] = npk["moisture"]
+        r["ph"] = npk["ph"]
+        r["ec"] = npk["ec"]
+        r["n"], r["p"], r["k"] = npk["n"], npk["p"], npk["k"]
     else:
         r["soilTemp"] = _simval("soilTemp", 15, 1.5, .05, phase=12)
-    probe = _try("soil_probe", _soil_probe)
-    if probe:  # register map of common 7-in-1 probes; check your datasheet
-        r["moist"] = probe.read_register(0x12, 1)     # % (convert to % field capacity for your soil)
-        r["ph"] = probe.read_register(0x06, 2)
-        r["ec"] = probe.read_register(0x15, 0) / 1000  # uS/cm -> mS/cm
-        r["n"], r["p"], r["k"] = probe.read_register(0x1E), probe.read_register(0x1F), probe.read_register(0x20)
-    else:
-        r["moist"] = _simval("moist", 77, -2, .2); r["ph"] = _simval("ph", 5.85, 0, .01)
+        r["moist"] = _simval("moist", 77, -2, .2)
+        r["ph"] = _simval("ph", 5.85, 0, .01)
         r["ec"] = _simval("ec", 1.8, 0, .01)
         r["n"], r["p"], r["k"] = _simval("n", 36, 0, .5), _simval("p", 104, 0, .5), _simval("k", 110, 0, .5)
-    r["soilO2"] = _simval("soilO2", 18, 0, .1)        # TODO: soil O2 sensor
+
+    r["soilO2"] = _simval("soilO2", 18, 0, .1)
+
+    # Extra live MQ135 values for the API; the logger ignores unknown fields.
+    r["airPpm"] = round(air_ppm, 0) if air_ppm is not None else None
+    r["airAlert"] = _mq135_alert()
+    simulated = []
+    if SIMULATE or climate is None:
+        simulated.extend(["airTemp", "rh"])
+    if SIMULATE or air_ppm is None:
+        simulated.append("co2")
+    if SIMULATE or npk is None:
+        simulated.extend(["soilTemp", "moist", "ph", "ec", "n", "p", "k"])
+    simulated.extend(["o2", "nh3", "soilO2"])
+    r["_meta"] = {
+        "simulated": SIMULATE or bool(simulated),
+        "simulated_channels": sorted(set(simulated)),
+        "not_measured_channels": ["gas"],
+        "soil_probe_connected": bool(npk) and not SIMULATE,
+        "dht11_connected": climate is not None and not SIMULATE,
+        "mq135_analog_connected": air_ppm is not None and not SIMULATE,
+    }
     return r
+
+
+def close():
+    global _dht_stop
+    _dht_stop = True
+    for name in ("dht11", "mq135_d0"):
+        dev = _hw.get(name)
+        if dev is None:
+            continue
+        try:
+            dev.exit()
+        except Exception:
+            try:
+                dev.close()
+            except Exception:
+                pass
+    if _rs485_de is not None:
+        try:
+            _rs485_de.off()
+        except Exception:
+            pass
+        try:
+            _rs485_de.close()
+        except Exception:
+            pass

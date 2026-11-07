@@ -14,9 +14,12 @@ ap.add_argument("--count", type=int, default=10); ap.add_argument("--every", typ
 a = ap.parse_args()
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "kinigi_images", a.label)
 os.makedirs(out, exist_ok=True)
-from picamera2 import Picamera2
-cam = Picamera2(); cam.configure(cam.create_still_configuration(main={"size": (1280, 960)})); cam.start(); time.sleep(2)
+import camera
 for i in range(a.count):
     p = os.path.join(out, f"{a.label}_{dt.datetime.now():%Y%m%d_%H%M%S}_{i:03d}.jpg")
-    cam.capture_file(p); print("saved", p); time.sleep(a.every)
-cam.close()
+    img = camera.capture_image()
+    if img is None:
+        raise SystemExit("camera not connected (check /dev/video0)")
+    camera.save_image(img, p)
+    print("saved", p)
+    time.sleep(a.every)

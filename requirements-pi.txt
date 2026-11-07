@@ -6,5 +6,6 @@ pandas>=2.2
 numpy>=1.26
 joblib
 pillow
+pyserial>=3.5
 # hardware (install what you use)
-# gpiozero picamera2 minimalmodbus adafruit-circuitpython-bme280 adafruit-circuitpython-scd30
+# gpiozero picamera2 adafruit-circuitpython-dht adafruit-circuitpython-ads1x15

@@ -60,13 +60,22 @@ def flag(sig, thr):
     return any_hit, hit
 
 
+def load_data(path):
+    if str(path).endswith(".db"):
+        import sqlite3 as _s, pandas as _pd
+        _con = _s.connect(str(path)); df = _pd.read_sql_query("SELECT * FROM readings ORDER BY ts", _con); _con.close()
+        df["ts"] = _pd.to_datetime(df["ts"])
+        return df.sort_values(["greenhouse", "ts"]).reset_index(drop=True)
+    return pd.read_csv(path, parse_dates=["ts"]).sort_values(["greenhouse", "ts"]).reset_index(drop=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/sim_greenhouse.csv")
     ap.add_argument("--faults", default=None, help="labelled fault file for scoring; default <data>_faults.csv; 'none' to skip")
     ap.add_argument("--out", default="models/forecast")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True); t0 = time.time()
-    df = pd.read_csv(a.data, parse_dates=["ts"]).sort_values(["greenhouse", "ts"]).reset_index(drop=True)
+    df = load_data(a.data)
     ghs = sorted(df.greenhouse.unique()); assert len(ghs) >= 3, "need >= 3 seasons/greenhouses for train/val/test"
     tr_g, va_g, te_g = ghs[:-2], ghs[-2], ghs[-1]
     part = {"train": df[df.greenhouse.isin(tr_g)], "val": df[df.greenhouse == va_g], "test": df[df.greenhouse == te_g]}
