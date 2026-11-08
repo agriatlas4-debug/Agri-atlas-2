@@ -19,9 +19,9 @@ function render() {
     <label class="f">Root zone depth (cm) <input class="inp" name="rootDepth" type="number" min="0" max="80" value="${esc(s.rootDepth)}"></label>
     <label class="f">Theme <select class="inp" name="theme">${["auto", "light", "dark"].map((t) => `<option ${s.theme === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
   </form></div>
-  <div class="card"><div class="card-head"><h2>${ic("chip", 18)} Data source</h2><div class="right small"><span class="dot ${R.source.ok ? (s.source === "mock" ? "warn" : "") : "crit"}"></span>${esc(R.source.msg)}</div></div>
+  <div class="card"><div class="card-head"><h2>${ic("chip", 18)} Data source</h2><div class="right small"><span class="dot ${R.source.ok ? "" : "crit"}"></span>${esc(R.source.msg)}</div></div>
   <form id="srcForm" class="grid g-3" onsubmit="return false">
-    <label class="f">Source <select class="inp" name="source"><option value="mock" ${s.source === "mock" ? "selected" : ""}>Simulator (mock data)</option><option value="http" ${s.source === "http" ? "selected" : ""}>Raspberry Pi (live WebSocket)</option></select></label>
+    <label class="f">Source <select class="inp" name="source"><option value="http" selected>Raspberry Pi (live WebSocket)</option></select></label>
     <label class="f" style="grid-column:span 1">Endpoint URL <input class="inp" name="url" value="${esc(s.url)}"></label>
     <label class="f">Fallback refresh every (seconds) <input class="inp" name="interval" type="number" min="1" max="300" value="${esc(s.interval)}"></label>
   </form>

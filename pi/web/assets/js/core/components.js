@@ -10,14 +10,15 @@ import { lineChart } from "./charts.js";
 
 export function tile(key) {
   const p = P[key];
-  const status = R.live[key] || { lvl: "none" };
+  const value = R.readings[key];
+  const status = value == null ? { lvl: "none" } : (R.live[key] || { lvl: "none" });
   const stage = stageNow().id;
   const cls = status.lvl === "crit" ? "is-crit" : status.lvl === "warn" ? "is-warn" : "";
   return `<div class="card tile ${p.grp === "soil" ? "soil" : ""} ${cls}">
     <div class="ic">${ic(p.icon, 20)}</div>
     <div style="min-width:0"><div class="lbl">${p.label}</div>
       <div class="val num">${fmt(key, R.readings[key])}<small>${p.unit}</small></div>
-      <div class="st ${status.lvl}">${LVL_TXT[status.lvl]}</div>
+      <div class="st ${status.lvl}">${value == null ? "No data" : LVL_TXT[status.lvl]}</div>
       <div class="rng">Optimal ${fmtRange(key, stage)}</div></div></div>`;
 }
 
@@ -58,7 +59,7 @@ export function alertRows(list, max = 4) {
 }
 
 export function camCard(compact) {
-  return `<div class="card"><div class="card-head"><h2>${ic("cam", 18)} Camera view</h2><div class="right"><span class="small"><span class="dot ${S.settings.source === "mock" ? "warn" : ""}"></span>${S.settings.source === "mock" ? "Simulated feed" : "Live"}</span></div></div>
+  return `<div class="card"><div class="card-head"><h2>${ic("cam", 18)} Camera view</h2><div class="right"><span class="small"><span class="dot"></span>Live</span></div></div>
     <div class="cam" id="cam"><img id="camImg" src="/api/vision/stream" alt="Live camera"><div class="cam-tag">${ic("cam", 15)} Kinigi block A, rows 1–14</div><div class="cam-ts num" id="camTs">${new Date().toLocaleTimeString()}</div></div>
     ${compact ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/health">${ic("leaf", 16)} Run plant health check</a></div>` : ""}
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
@@ -69,16 +70,14 @@ export function camCard(compact) {
 }
 
 export function healthCard() {
-  const pi = S.settings.source === "mock"
-    ? { t: "Simulator", s: "Mock data", l: "warn" }
-    : R.source.ok
-      ? { t: "Raspberry Pi", s: "Online", l: "good" }
-      : { t: "Raspberry Pi", s: "Unreachable", l: "crit" };
+  const pi = R.source.ok
+    ? { t: "Raspberry Pi", s: "Online", l: "good" }
+    : { t: "Raspberry Pi", s: "Unreachable", l: "crit" };
 
   const items = [
     ["chip", pi.t, pi.s, pi.l],
     ["db", "Local storage", "Saving on this device", "good"],
-    ["cam", "Camera module", S.settings.source === "mock" ? "Pi camera not connected in simulator" : "See camera view for stream status", "info"],
+    ["cam", "Camera module", "See camera view for stream status", "info"],
     ["wifi", "Network", navigator.onLine ? "Connected" : "Offline", navigator.onLine ? "good" : "crit"]
   ];
 

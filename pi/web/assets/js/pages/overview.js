@@ -18,7 +18,7 @@ function render() {
     <div class="card"><div class="card-head"><h2>${ic("bell", 18)} Recent alerts</h2><div class="right"><a class="btn ghost sm" href="/alerts">View all</a></div></div>${alertRows(S.events.slice(0, 4))}</div></div>
   ${aiCard()}
   <div class="grid g-main">${camCard(true)}<div class="grid" style="align-content:start">${activeActs()}${healthCard()}</div></div>
-  ${S.settings.source === "mock" ? `<div class="note">${ic("chip", 18)} Sensor values are simulated from the Kinigi spec. Switch to your Raspberry Pi feed in Settings.</div>` : ""}`;
+  `;
 }
 
 bootPage("overview", { render });

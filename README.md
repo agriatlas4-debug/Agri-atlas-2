@@ -46,7 +46,7 @@ forecast/train_forecast.py    forecaster + fault detector training and evaluatio
 forecast/predict_forecast.py  runtime: forecasts, early warnings, sensor faults
 pi/server.py                  HTTP API + WebSocket live feed + dashboard + 5-min logger + rule engine
 pi/controller.py              Kinigi rules R1–R7 → relays (gpiozero)
-pi/sensors.py                 hardware readers with simulator fallback
+pi/sensors.py                 hardware readers; unreadable channels report null
 pi/capture_dataset.py         collect labelled Kinigi photos
 pi/web/templates/             HTML pages (index, monitoring, controls, …)
 pi/web/assets/css/            design tokens, base, layout and component styles
@@ -61,7 +61,7 @@ models/                       trained models (ready to use)
 |---|---|
 | `/` | Overview: crop cycle, headline readings, trend, AI forecast, camera |
 | `/monitoring` | Every sensor channel against the Kinigi spec, stage by stage |
-| `/controls` | Actuator states, manual overrides, rule set and simulator scenarios |
+| `/controls` | Actuator states, manual overrides, rule set |
 | `/health` | Live camera, AI leaf-photo check and field assessment log |
 | `/stock` | Inventory, minimum levels and low-stock alerts |
 | `/alerts` | Out-of-range readings and the acknowledgement log |
@@ -85,12 +85,12 @@ polling if the socket drops.
 pip install -r requirements-pi.txt
 # Set a private, long token before enabling physical relay overrides.
 AGRI_CONTROL_TOKEN='replace-with-a-long-random-secret' AGRI_PLANTING=2026-08-10 python pi/server.py
-# Add AGRI_SIMULATE=1 to test without hardware; manual overrides still won't drive relays.
+# Manual overrides still won't drive relays when no Pi is reachable.
 # live WebSocket push interval: AGRI_STREAM_SECONDS=1 (default)
 # open http://<pi-address>:8000
 ```
 
-The dashboard switches to the live feed by itself and shows the **AI forecast** card (Overview) and **AI photo check** (Camera & plant health). Forecasts need at least 1 hour of logged data (13 samples at 5-minute intervals); 12 hours gives the fault detector full context. Hardware fallbacks are identified in Settings so simulated channels are not mistaken for sensor readings.
+The dashboard switches to the live feed by itself and shows the **AI forecast** card (Overview) and **AI photo check** (Camera & plant health). Forecasts need at least 1 hour of logged data (13 samples at 5-minute intervals); 12 hours gives the fault detector full context. Channels the hardware cannot read are reported as `null` and shown as "No data" — there is no simulator, so a value on screen is a measured value.
 
 API: `GET /ws` (WebSocket live feed), `GET /api/readings`, `GET /api/forecast`, `GET /api/actuators`, `POST /api/actuators` (manual mode; requires `X-Agri-Control-Token`), `POST /api/vision` (image bytes), `GET /api/vision/camera`, and `GET /api/vision/stream` (MJPEG).
 

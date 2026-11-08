@@ -9,7 +9,6 @@ import { classify } from "./spec.js";
 import { applyTheme, toast, isEditingContent } from "./ui.js";
 import { renderShell, bindShell, renderChrome } from "./shell.js";
 import { bindActions } from "./actions.js";
-import { seedHistory } from "./api.js";
 import { evaluate, tick, startTimer } from "./live.js";
 import { startSocket } from "./socket.js";
 import { fetchAI } from "./api.js";
@@ -109,7 +108,6 @@ export function bootPage(key, definition) {
   bindShell();
   bindActions({ page: page.key, render, actions: definition.actions || {} });
 
-  seedHistory();
   primeLevels();
   evaluate();
   save();

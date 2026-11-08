@@ -136,7 +136,7 @@ function closeSocket() {
   }
 }
 
-/** Stop reconnecting and close the socket (e.g. when switching to the simulator). */
+/** Stop reconnecting and close the socket (e.g. when the endpoint changes). */
 export function stopSocket() {
   wanted = false;
   closeSocket();

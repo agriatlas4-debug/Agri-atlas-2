@@ -71,7 +71,6 @@ export const R = {
   vision: null,
   readings: {},
   history: {},
-  scenario: "normal",
   page: "overview",
   live: {},
   actions: {},
@@ -79,7 +78,7 @@ export const R = {
   hits: [],
   lastLevels: {},
   wsOpen: false,
-  source: { ok: true, msg: S.settings.source === "mock" ? "Simulator running" : "Connecting…" },
+  source: { ok: true, msg: "Connecting…" },
   chartKey: "airTemp",
   chartRange: 24
 };

@@ -175,6 +175,13 @@ def _forecast_history():
             df = csv_df
     if not df.empty:
         df["ts"] = pd.to_datetime(df["ts"])
+        # Only real samples: rows logged while a sensor was missing are dropped
+        # rather than fed to the model as if they were measurements.
+        need = [c for c in ("airTemp", "rh", "co2", "soilTemp", "moist") if c in df.columns]
+        before = len(df)
+        df = df.dropna(subset=need)
+        if len(df) != before:
+            print(f"[forecast] dropped {before - len(df)} log rows with missing sensor values")
     return df.sort_values("ts").tail(200) if not df.empty else df
 
 
@@ -441,8 +448,10 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/forecast":
                 try:
                     df = _forecast_history()
-                    if df.empty:
-                        return self._send(503, {"ok": False, "error": "No sensor history yet; waiting for readings."})
+                    if len(df) < 13:
+                        return self._send(503, {"ok": False, "error":
+                            f"Not enough real sensor history yet: {len(df)} of 13 required samples. "
+                            "Waiting for airTemp, rh, co2, soilTemp and moisture to report."})
                     return self._send(200, forecaster().run(df))
                 except Exception as e:
                     print(f"[forecast] {e}")

@@ -20,21 +20,21 @@ export const CYCLE_END = 115;
 
 export const PARAMS = [
   // air
-  { k: "airTemp", label: "Air temperature", unit: "°C", d: 1, grp: "air", noise: .25, icon: "therm" },
-  { k: "rh", label: "Humidity", unit: "%", d: 0, grp: "air", noise: .8, icon: "drop" },
-  { k: "co2", label: "CO₂", unit: "ppm", d: 0, grp: "air", noise: 12, icon: "cloud" },
-  { k: "o2", label: "Air oxygen", unit: "%", d: 1, grp: "air", noise: .04, icon: "wind" },
-  { k: "nh3", label: "Ammonia", unit: "ppm", d: 1, grp: "air", noise: .04, icon: "flask" },
-  { k: "gas", label: "CO / CH₄", unit: "ppm", d: 1, grp: "air", noise: 0, icon: "flame" },
+  { k: "airTemp", label: "Air temperature", unit: "°C", d: 1, grp: "air", icon: "therm" },
+  { k: "rh", label: "Humidity", unit: "%", d: 0, grp: "air", icon: "drop" },
+  { k: "co2", label: "CO₂", unit: "ppm", d: 0, grp: "air", icon: "cloud" },
+  { k: "o2", label: "Air oxygen", unit: "%", d: 1, grp: "air", icon: "wind" },
+  { k: "nh3", label: "Ammonia", unit: "ppm", d: 1, grp: "air", icon: "flask" },
+  { k: "gas", label: "CO / CH₄", unit: "ppm", d: 1, grp: "air", icon: "flame" },
   // soil
-  { k: "soilTemp", label: "Soil temp (4 cm)", unit: "°C", d: 1, grp: "soil", noise: .15, icon: "therm" },
-  { k: "moist", label: "Soil moisture", unit: "% FC", d: 0, grp: "soil", noise: .5, icon: "sprout" },
-  { k: "ph", label: "Soil pH", unit: "", d: 2, grp: "soil", noise: .015, icon: "flask" },
-  { k: "ec", label: "Soil EC", unit: "mS/cm", d: 2, grp: "soil", noise: .02, icon: "bolt" },
-  { k: "soilO2", label: "Soil O₂ (air pore)", unit: "%", d: 1, grp: "soil", noise: .25, icon: "wind" },
-  { k: "n", label: "Nitrogen (N)", unit: "kg/ha", d: 0, grp: "soil", noise: 1.2, icon: "leaf" },
-  { k: "p", label: "Phosphorus (P)", unit: "kg/ha", d: 0, grp: "soil", noise: 1.2, icon: "leaf" },
-  { k: "k", label: "Potassium (K)", unit: "kg/ha", d: 0, grp: "soil", noise: 1.2, icon: "leaf" }
+  { k: "soilTemp", label: "Soil temp (4 cm)", unit: "°C", d: 1, grp: "soil", icon: "therm" },
+  { k: "moist", label: "Soil moisture", unit: "% FC", d: 0, grp: "soil", icon: "sprout" },
+  { k: "ph", label: "Soil pH", unit: "", d: 2, grp: "soil", icon: "flask" },
+  { k: "ec", label: "Soil EC", unit: "mS/cm", d: 2, grp: "soil", icon: "bolt" },
+  { k: "soilO2", label: "Soil O₂ (air pore)", unit: "%", d: 1, grp: "soil", icon: "wind" },
+  { k: "n", label: "Nitrogen (N)", unit: "kg/ha", d: 0, grp: "soil", icon: "leaf" },
+  { k: "p", label: "Phosphorus (P)", unit: "kg/ha", d: 0, grp: "soil", icon: "leaf" },
+  { k: "k", label: "Potassium (K)", unit: "kg/ha", d: 0, grp: "soil", icon: "leaf" }
 ];
 
 export const P = Object.fromEntries(PARAMS.map((p) => [p.k, p]));
@@ -119,9 +119,6 @@ export const SPEC = {
   soilO2: same({ g: [15, 100], c: [["<", 8, "Lenticel rot / anoxia"]] })
 };
 
-// fallback simulator targets where the spec has no stage-4 range
-export const FALLBACK = { ec: 1.8, n: 60, p: 70, k: 130 };
-
 export const ACTUATORS = [
   { k: "fans", label: "Exhaust fans" },
   { k: "dehum", label: "Dehumidifier" },
@@ -146,15 +143,6 @@ export const ON_WORD = {
   alkali: "Injecting"
 };
 
-export const SCENARIOS = {
-  normal: { label: "Normal", fx: {} },
-  humid: { label: "Humid spell", fx: { rh: 88, airTemp: "+1" } },
-  heat: { label: "Heatwave", fx: { airTemp: 24.5, soilTemp: 22.5, rh: "-8" } },
-  waterlog: { label: "Waterlogged", fx: { moist: 93, soilO2: 6.5 } },
-  dry: { label: "Dry soil", fx: { moist: 40, soilTemp: "+1.5" } },
-  acid: { label: "Acidic soil", fx: { ph: 4.8 } },
-  ammonia: { label: "Ammonia leak", fx: { nh3: 6.5 } }
-};
 
 /* Site navigation. Keep this as the single list used by the sidebar,
    page titles and the server's page routes. */

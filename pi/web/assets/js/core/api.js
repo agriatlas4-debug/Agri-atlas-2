@@ -1,10 +1,9 @@
 /* ==========================================================================
-   Data layer — live Pi feed, built-in simulator, AI forecast and vision.
+   Data layer — live Pi feed, AI forecast and vision.
    ========================================================================== */
 
-import { PARAMS, SCENARIOS } from "./config.js";
-import { S, R, save, pushEvent, stageNow, syncActuators } from "./state.js";
-import { baseTarget } from "./spec.js";
+import { PARAMS } from "./config.js";
+import { S, R, save, pushEvent, syncActuators } from "./state.js";
 import { fmt } from "./ui.js";
 import { refresh } from "./refresh.js";
 
@@ -22,88 +21,29 @@ export function normalizeReadings(json = {}) {
   return out;
 }
 
-/** Explain which channels are real hardware and which are simulator fallbacks. */
+/** Report which channels are missing so the UI can say so plainly. */
 export function updateSourceMetadata(payload = {}) {
   const meta = payload?._meta;
   if (!meta) {
     R.source = { ok: true, msg: "Raspberry Pi connected" };
     return;
   }
-  const simulated = Array.isArray(meta.simulated_channels) ? meta.simulated_channels : [];
-  const unavailable = Array.isArray(meta.not_measured_channels) ? meta.not_measured_channels : [];
-  const suffix = (simulated.length ? " · simulator: " + simulated.join(", ") : "")
-    + (unavailable.length ? " · not measured: " + unavailable.join(", ") : "");
-  R.source = { ok: true, msg: "Raspberry Pi connected" + suffix };
-}
-
-/* ------------------------------------------------------------------ simulator */
-
-function target(key) {
-  const stage = stageNow().id;
-  let value = baseTarget(key, stage > 4 ? 4 : stage);
-  const effect = SCENARIOS[R.scenario].fx[key];
-  if (typeof effect === "number") value = effect;
-  else if (typeof effect === "string") value += parseFloat(effect);
-  return value;
-}
-
-const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
-
-export function simStep() {
-  const out = {};
-  for (const p of PARAMS) {
-    const previous = R.readings[p.k];
-    const goal = target(p.k);
-    let value = previous == null ? goal : previous + (goal - previous) * .3 + noise() * p.noise;
-    if (p.noise === 0 && goal === 0) value = 0;
-    if (["nh3", "gas", "rh", "moist"].includes(p.k)) value = Math.max(0, value);
-    if (p.k === "rh" || p.k === "moist") value = Math.min(100, value);
-    out[p.k] = value;
-  }
-  return out;
-}
-
-/** Seed 24 h of plausible history so charts and trend tiles are useful on load. */
-export function seedHistory() {
-  const now = Date.now();
-  const stage = stageNow().id;
-  for (const p of PARAMS) {
-    const points = [];
-    const goal = baseTarget(p.k, stage > 4 ? 4 : stage);
-    for (let i = 48; i >= 1; i--) {
-      const ts = now - i * 30 * 60 * 1000;
-      const date = new Date(ts);
-      const hour = date.getHours() + date.getMinutes() / 60;
-      const daylight = Math.sin(((hour - 9) / 24) * 2 * Math.PI); // warm afternoon
-      let value = goal;
-      if (p.k === "airTemp") value = goal + daylight * 1.3;
-      else if (p.k === "soilTemp") value = goal + daylight * .7;
-      else if (p.k === "rh") value = goal - daylight * 3;
-      else if (p.k === "co2") value = goal - daylight * 40;
-      value += noise() * p.noise * .6;
-      if (p.noise === 0 && goal === 0) value = 0;
-      if (value < 0) value = 0;
-      points.push({ t: ts, v: value });
-    }
-    R.history[p.k] = points;
-  }
+  const missing = Array.isArray(meta.missing_channels) ? meta.missing_channels : [];
+  const absent = Array.isArray(meta.not_measured_channels) ? meta.not_measured_channels : [];
+  const suffix = (missing.length ? " · no data: " + missing.join(", ") : "")
+    + (absent.length ? " · no sensor: " + absent.join(", ") : "");
+  R.source = { ok: true, msg: (suffix ? "Raspberry Pi connected" + suffix : "Raspberry Pi connected") };
 }
 
 /* ------------------------------------------------------------------ live feed */
 
 /**
- * Read one sample.
- *  mock -> built-in simulator (scenario demos)
- *  http -> GET JSON from the Pi, e.g.
- *          {"airTemp":17.2,"rh":66,"co2":950,...}
- *  Missing keys are shown as "no data".
+ * Read one sample from the Pi:
+ *   GET /api/readings -> {"airTemp":17.2,"rh":66,...,"_meta":{...}}
+ * Missing keys arrive as null and are shown as "no data". There is no
+ * simulator: what the hardware cannot measure is reported as absent.
  */
 export async function readSource() {
-  if (S.settings.source === "mock") {
-    R.source = { ok: true, msg: "Simulator running" };
-    return simStep();
-  }
-
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000);

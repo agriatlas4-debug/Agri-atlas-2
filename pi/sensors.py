@@ -10,9 +10,9 @@ The hardware in the Kinigi prototype is:
                          slave 1. Direction pin: HIGH = transmit.
   Soil temperature ..... included in the RS485 probe
 
-Any sensor that cannot be opened falls back to the built-in simulator, so the
-server still runs while hardware is being wired. Set AGRI_SIMULATE=1 to force
-simulation for every sensor.
+There is no simulator: a channel that cannot be read is reported as null and
+the API lists it under _meta.missing_channels. The dashboard shows "no data"
+for those channels instead of inventing a value.
 
 Environment overrides:
   AGRI_DHT_PIN=4  AGRI_MQ135_D0_PIN=27
@@ -21,14 +21,10 @@ Environment overrides:
   AGRI_NPK_BACKEND=uart|nano  AGRI_NANO_PORT=/dev/ttyUSB0  AGRI_NANO_BAUD=115200
   AGRI_MQ135_R0=103.7
 """
-import math
 import os
-import random
 import statistics
 import threading
 import time
-
-SIMULATE = os.environ.get("AGRI_SIMULATE", "0") == "1"
 
 DHT_PIN = int(os.environ.get("AGRI_DHT_PIN", "4"))
 MQ135_D0_PIN = int(os.environ.get("AGRI_MQ135_D0_PIN", "27"))
@@ -57,9 +53,6 @@ NANO_BAUD = int(os.environ.get("AGRI_NANO_BAUD", "115200"))
 _hw = {}
 _hw_lock = threading.Lock()
 _failed_at = {}
-
-_sim = {}
-_sim_lock = threading.Lock()
 
 _dht_lock = threading.Lock()
 _dht_at = 0.0
@@ -117,7 +110,7 @@ def _nano_loop():
                         _nano_at = time.monotonic()
         except Exception as e:
             if time.monotonic() - _nano_warn_at > 300:
-                print(f"[sensors] soil bridge unavailable on {NANO_PORT} ({e}); using simulator")
+                print(f"[sensors] soil bridge unavailable on {NANO_PORT} ({e})")
                 _nano_warn_at = time.monotonic()
             time.sleep(30.0)
 
@@ -137,7 +130,7 @@ def _read_nano():
 def _rs485_driver():
     """Direction pin for the MAX485. RE/DE are tied: HIGH = transmit."""
     global _rs485_de, _rs485_de_failed
-    if _rs485_de is not None or _rs485_de_failed or SIMULATE:
+    if _rs485_de is not None or _rs485_de_failed:
         return _rs485_de
     try:
         from gpiozero import DigitalOutputDevice
@@ -150,8 +143,6 @@ def _rs485_driver():
 
 def _get_hw(name, factory, retry=30.0):
     """Open a device once, retrying occasionally if it was not present."""
-    if SIMULATE:
-        return None
     with _hw_lock:
         if name in _hw:
             return _hw[name]
@@ -163,7 +154,7 @@ def _get_hw(name, factory, retry=30.0):
     except Exception as e:
         with _hw_lock:
             _failed_at[name] = time.monotonic()
-        print(f"[sensors] {name} unavailable ({e}); using simulator")
+        print(f"[sensors] {name} unavailable ({e}); reporting no data")
         return None
     with _hw_lock:
         _hw[name] = obj
@@ -274,16 +265,6 @@ def _mq135_alert():
         return False
 
 
-def _simval(key, base, amp, noise, phase=9):
-    h = time.localtime().tm_hour + time.localtime().tm_min / 60
-    v = base + amp * math.sin(2 * math.pi * (h - phase) / 24) + random.gauss(0, noise)
-    with _sim_lock:
-        prev = _sim.get(key, v)
-        v = prev + (v - prev) * 0.3
-        _sim[key] = v
-    return round(v, 2)
-
-
 def _crc16(data):
     crc = 0xFFFF
     for byte in data:
@@ -296,8 +277,6 @@ def _crc16(data):
 def _read_npk():
     """Read the 7-in-1 RS485 probe. Cached for 15 s; None when not connected."""
     global _npk_at, _npk_value, _npk_warn_at
-    if SIMULATE:
-        return None
     if NPK_BACKEND == "nano":
         return _read_nano()
     now = time.monotonic()
@@ -323,7 +302,7 @@ def _read_npk():
                 response = port.read(19)
         except Exception as e:
             if now - _npk_warn_at > 300:
-                print(f"[sensors] NPK probe unavailable ({e}); using simulator")
+                print(f"[sensors] NPK probe unavailable ({e})")
                 _npk_warn_at = now
             _npk_value = None
             return None
@@ -367,23 +346,23 @@ def _read_npk():
         return _npk_value
 
 
+# Channels this hardware cannot measure at all (no sensor installed).
+NO_SENSOR = ("gas", "nh3", "o2", "soilO2")
+# Channels that should be real when the wiring is complete.
+MEASURED = ("airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec", "n", "p", "k")
+
+
 def read_all():
-    r = {}
+    """One sample. Every unreadable channel is None — never a made-up value."""
+    r = {k: None for k in MEASURED}
 
     climate = _read_dht()
     if climate:
         r["airTemp"], r["rh"] = climate
-    else:
-        r["airTemp"] = _simval("airTemp", 17.5, 3, .1)
-        r["rh"] = _simval("rh", 70, -6, .4)
 
     air_ppm = _mq135_ppm()
-    co2 = air_ppm if air_ppm is not None else _simval("co2", 900, -200, 5)
-    r["co2"] = round(float(co2), 0)
-
-    r["o2"] = _simval("o2", 20.6, 0, .02)
-    r["nh3"] = max(0, _simval("nh3", .3, 0, .02))
-    r["gas"] = None  # No CO/CH4 sensor is installed; don't present a false zero.
+    if air_ppm is not None:
+        r["co2"] = round(float(air_ppm), 0)
 
     npk = _read_npk()
     if npk:
@@ -392,33 +371,18 @@ def read_all():
         r["ph"] = npk["ph"]
         r["ec"] = npk["ec"]
         r["n"], r["p"], r["k"] = npk["n"], npk["p"], npk["k"]
-    else:
-        r["soilTemp"] = _simval("soilTemp", 15, 1.5, .05, phase=12)
-        r["moist"] = _simval("moist", 77, -2, .2)
-        r["ph"] = _simval("ph", 5.85, 0, .01)
-        r["ec"] = _simval("ec", 1.8, 0, .01)
-        r["n"], r["p"], r["k"] = _simval("n", 36, 0, .5), _simval("p", 104, 0, .5), _simval("k", 110, 0, .5)
-
-    r["soilO2"] = _simval("soilO2", 18, 0, .1)
 
     # Extra live MQ135 values for the API; the logger ignores unknown fields.
     r["airPpm"] = round(air_ppm, 0) if air_ppm is not None else None
     r["airAlert"] = _mq135_alert()
-    simulated = []
-    if SIMULATE or climate is None:
-        simulated.extend(["airTemp", "rh"])
-    if SIMULATE or air_ppm is None:
-        simulated.append("co2")
-    if SIMULATE or npk is None:
-        simulated.extend(["soilTemp", "moist", "ph", "ec", "n", "p", "k"])
-    simulated.extend(["o2", "nh3", "soilO2"])
+
+    missing = sorted(k for k in MEASURED if r[k] is None)
     r["_meta"] = {
-        "simulated": SIMULATE or bool(simulated),
-        "simulated_channels": sorted(set(simulated)),
-        "not_measured_channels": ["gas"],
-        "soil_probe_connected": bool(npk) and not SIMULATE,
-        "dht11_connected": climate is not None and not SIMULATE,
-        "mq135_analog_connected": air_ppm is not None and not SIMULATE,
+        "missing_channels": missing,
+        "not_measured_channels": list(NO_SENSOR),
+        "soil_probe_connected": bool(npk),
+        "dht11_connected": climate is not None,
+        "mq135_analog_connected": air_ppm is not None,
     }
     return r
 

@@ -4,10 +4,9 @@
    ========================================================================== */
 
 import { S, R, save, resetReadings, LS, syncActuators } from "./state.js";
-import { SCENARIOS } from "./config.js";
 import { evaluate, tick, startTimer } from "./live.js";
 import { startSocket } from "./socket.js";
-import { captureCameraPhoto, classifyPhoto, fetchAI, seedHistory, setActuatorMode } from "./api.js";
+import { captureCameraPhoto, classifyPhoto, fetchAI, setActuatorMode } from "./api.js";
 import { toast, applyTheme } from "./ui.js";
 import { renderChrome } from "./shell.js";
 
@@ -32,12 +31,6 @@ export function bindActions({ page, render, actions = {} }) {
     if (data.ovr) {
       const [key, mode] = data.ovr.split(":");
       applyOverride(key, mode, render);
-      return;
-    }
-    if (data.scn) {
-      R.scenario = data.scn;
-      toast("Scenario: " + (SCENARIOS[data.scn]?.label || data.scn));
-      tick(false);
       return;
     }
     if (data.adj) {
@@ -145,7 +138,6 @@ export function bindActions({ page, render, actions = {} }) {
 
       if (target.name === "planting" && target.value !== previousPlanting) {
         resetReadings();
-        seedHistory();
         tick(true);
       }
       if (target.name === "theme") applyTheme(S.settings.theme);
@@ -162,7 +154,7 @@ export function bindActions({ page, render, actions = {} }) {
       if (target.name === "source" || target.name === "url") R.remoteActuators = null;
       S.settings[target.name] = target.type === "number" ? +target.value : target.value;
       save();
-      if (target.name === "source" && target.value === "mock") resetReadings();
+      if (target.name === "source" || target.name === "url") resetReadings();
       startTimer();
       startSocket();
       tick(false);

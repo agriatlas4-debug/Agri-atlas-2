@@ -23,7 +23,8 @@ Read `README.md` first — it documents results, retraining, and sources.
 - No RS485 dongle: an Arduino Nano running `firmware/nano_soil_bridge` bridges the probe to USB instead (`AGRI_NPK_BACKEND=nano`, `AGRI_NANO_PORT=/dev/ttyUSB0`).
 - Dropped/unused: FC-22, BME280, SCD30, DS18B20.
 - Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before this server can use those pins.
-- NPK probe (HW-97 on the GPIO UART): if `/dev/serial0` cannot be opened or the response fails its CRC check, the sensor layer falls back to the simulator.
+- No simulator exists: a channel that cannot be read is reported as `null`, listed in `_meta.missing_channels`, and shown as "No data" in the dashboard. `/api/forecast` refuses to run until real logs have ≥13 rows.
+- NPK probe (HW-97 on the GPIO UART): if `/dev/serial0` cannot be opened or the response fails its CRC check, the probe reports no data (never a made-up value).
 
 ## Gotchas
 - No tests, CI, lint, typecheck, or pre-commit config exists in this repo.

@@ -2,7 +2,7 @@
    Specification helpers — pure functions over the Kinigi spec.
    ========================================================================== */
 
-import { SPEC, STAGES, P, FALLBACK } from "./config.js";
+import { SPEC, STAGES, P } from "./config.js";
 
 /** Crop stage for a 1-based day number (day 0 = not planted). */
 export function stageForDay(day) {
@@ -64,13 +64,3 @@ export function fmtRange(key, stageId) {
   return lo + "–" + hi + " " + unit;
 }
 
-/** Mid-range target used by the built-in simulator. */
-export function baseTarget(key, stageId) {
-  const spec = specFor(key, stageId || 3);
-  if (!spec) return FALLBACK[key] ?? 0;
-  const [lo, hi] = spec.g;
-  if (key === "soilO2") return 18;
-  if (lo === 0 && hi === 0) return 0;
-  if (lo === 0) return +(hi * .35).toFixed(2);
-  return (lo + hi) / 2;
-}

@@ -60,8 +60,8 @@ export function renderChrome(activeKey) {
 
   const status = document.getElementById("srcStatus");
   if (status) {
-    const level = S.settings.source === "mock" ? (R.source.ok ? "warn" : "crit") : (R.source.ok ? "" : "crit");
-    const text = S.settings.source === "mock" ? "Simulator" : R.wsOpen ? "Pi live" : R.source.ok ? "Pi connected" : "Pi offline";
+    const level = R.source.ok ? "" : "crit";
+    const text = R.wsOpen ? "Pi live" : R.source.ok ? "Pi connected" : "Pi offline";
     status.innerHTML = `<span class="dot ${level}"></span>${text}`;
   }
 
