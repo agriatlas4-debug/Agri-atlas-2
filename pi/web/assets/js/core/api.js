@@ -30,8 +30,12 @@ export function updateSourceMetadata(payload = {}) {
   }
   const missing = Array.isArray(meta.missing_channels) ? meta.missing_channels : [];
   const absent = Array.isArray(meta.not_measured_channels) ? meta.not_measured_channels : [];
-  const suffix = (missing.length ? " · no data: " + missing.join(", ") : "")
-    + (absent.length ? " · no sensor: " + absent.join(", ") : "");
+  // Keep the header short: the full lists stay available in the API payload.
+  const brief = missing.length > 6
+    ? missing.slice(0, 6).join(", ") + ` +${missing.length - 6}`
+    : missing.join(", ");
+  const suffix = (missing.length ? " · no data: " + brief : "")
+    + (absent.length ? ` · no sensor: ${absent.length} channels` : "");
   R.source = { ok: true, msg: (suffix ? "Raspberry Pi connected" + suffix : "Raspberry Pi connected") };
 }
 

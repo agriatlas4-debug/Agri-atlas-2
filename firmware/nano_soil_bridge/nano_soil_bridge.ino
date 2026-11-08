@@ -1,7 +1,7 @@
 /*
  * Agri-Atlas soil bridge — Arduino Nano + HW-97 (MAX485) -> USB serial
  *
- *   Nano            HW-97             7-in-1 RS485 probe
+ *   Nano            HW-97             RS485 NPK probe (JXBS-3001-NPK-RS)
  *   D8   <---------- RO
  *   D9   ----------> DI
  *   D6   ----------> RE   (active LOW:  LOW = receiver on)
@@ -10,14 +10,18 @@
  *   GND  ----------> GND ------------ probe GND
  *                    A / B ---------- probe RS485 pair
  *
- * The probe needs its own 5-12 V supply; its ground must be common with the
- * Nano. Wires it, then open the serial monitor at 115200 baud.
+ * The probe is labelled 12-24 V DC and must have its own supply; its ground
+ * must be common with the Nano. This model measures nitrogen, phosphorus and
+ * potassium ONLY — no moisture, temperature, EC or pH. Wire it, then open the
+ * serial monitor at 115200 baud.
  *
- * Output, one line per sample (2 s):
- *   SOIL,<moisture %>,<temp C>,<EC mS/cm>,<pH>,<N>,<P>,<K>
- *   SOIL,ERR,<reason>
+ * Output, one sample per 2 s:
+ *   SOIL,,,,<N>,<P>,<K>                    nutrients in mg/kg (NPK-RS map)
+ *   SOIL,ERR,<reason>,n=<N>,p=<P>,k=<K>    raw values kept for diagnosis
+ *   SOIL,SCAN,fn=0x3 reg=<addr> val=<n>    only when A0 is jumpered to GND
  *
- * The Pi reads exactly that (pi/sensors.py, AGRI_NPK_BACKEND=nano).
+ * The four empty fields are deliberate: the Pi maps them to null
+ * (pi/sensors.py, AGRI_NPK_BACKEND=nano) so they show as "No data".
  */
 
 #include <SoftwareSerial.h>
@@ -65,36 +69,6 @@ size_t xfer(const uint8_t *req, uint8_t *resp, size_t want) {
   return rs485.readBytes(resp, want);
 }
 
-/* Returns true and fills v[] when the probe answered with a valid frame. */
-bool readProbe(uint16_t v[7], const char **err) {
-  uint8_t req[8] = { SLAVE, 0x03, 0x00, 0x00, 0x00, 0x07, 0, 0 };
-  uint16_t crc = crc16(req, 6);
-  req[6] = crc & 0xFF;
-  req[7] = crc >> 8;
-
-  uint8_t resp[19];
-  size_t got = xfer(req, resp, 19);
-  if (got == 0)      { *err = "timeout"; return false; }
-  if (got != 19)     { *err = "short";   return false; }
-  if (resp[1] != 0x03 || resp[2] != 14) { *err = "framing"; return false; }
-
-  uint16_t want = crc16(resp, 17);
-  uint16_t have = (uint16_t)resp[17] | ((uint16_t)resp[18] << 8);
-  if (want != have)  { *err = "crc"; return false; }
-
-  for (uint8_t i = 0; i < 7; i++)
-    v[i] = ((uint16_t)resp[3 + i * 2] << 8) | resp[4 + i * 2];
-
-  /* A real probe never reports 0 C and pH 0.00 at once: an all-zero frame
-     means the sensing side is dead (unpowered head, detached probe, wrong
-     register map), so don't pass it on as a measurement. */
-  uint32_t sum = 0;
-  for (uint8_t i = 0; i < 7; i++) sum += v[i];
-  if (sum == 0) { *err = "zero"; return false; }
-
-  return true;
-}
-
 void setup() {
   pinMode(PIN_RE, OUTPUT);
   digitalWrite(PIN_RE, LOW);           // receiver enabled (RE is active-low)
@@ -111,15 +85,41 @@ void setup() {
     scanRegisters();
 }
 
-/* Sweeps registers 0x00..0x1F with both read function codes and prints every
-   register the probe actually answers, so a non-standard map becomes visible. */
-void scanRegisters() {
-  const uint8_t fns[2] = { 0x03, 0x04 };
-  uint8_t hits = 0;
+/* Reads the NPK-RS measurement block: 0x001E..0x0020 = N, P, K (mg/kg).
+   v[] is filled whenever the frame is valid, including when all three are 0. */
+bool readNpk(uint16_t v[3], const char **err) {
+  uint8_t req[8] = { SLAVE, 0x03, 0x00, 0x1E, 0x00, 0x03, 0, 0 };
+  uint16_t crc = crc16(req, 6);
+  req[6] = crc & 0xFF;
+  req[7] = crc >> 8;
 
-  Serial.println(F("SOIL,SCAN,begin"));
+  uint8_t resp[11];
+  size_t got = xfer(req, resp, 11);
+  if (got == 0)  { *err = "timeout"; return false; }
+  if (got != 11) { *err = "short";   return false; }
+  if (resp[1] != 0x03 || resp[2] != 6) { *err = "framing"; return false; }
+
+  uint16_t want = crc16(resp, 9);
+  uint16_t have = (uint16_t)resp[9] | ((uint16_t)resp[10] << 8);
+  if (want != have) { *err = "crc"; return false; }
+
+  for (uint8_t i = 0; i < 3; i++)
+    v[i] = ((uint16_t)resp[3 + i * 2] << 8) | resp[4 + i * 2];
+
+  /* N, P and K are never all zero in real soil, and an ion-selective head
+     reads 0 out of soil or when it is dead — so don't pass it on as a value. */
+  if (v[0] == 0 && v[1] == 0 && v[2] == 0) { *err = "zero"; return false; }
+
+  return true;
+}
+
+/* Sweeps a register range with both read function codes and prints every
+   register the probe actually answers, so a non-standard map becomes visible. */
+void scanRange(uint16_t aStart, uint16_t aEnd, uint8_t *hits) {
+  const uint8_t fns[2] = { 0x03, 0x04 };
+
   for (uint8_t f = 0; f < 2; f++) {
-    for (uint16_t a = 0; a < 0x20; a++) {
+    for (uint16_t a = aStart; a <= aEnd; a++) {
       uint8_t req[8] = { SLAVE, fns[f], (uint8_t)(a >> 8), (uint8_t)a, 0x00, 0x01, 0, 0 };
       uint16_t crc = crc16(req, 6);
       req[6] = crc & 0xFF;
@@ -134,34 +134,46 @@ void scanRegisters() {
         Serial.print(F("SOIL,SCAN,fn=0x")); Serial.print(fns[f], HEX);
         Serial.print(F(" reg="));           Serial.print(a);
         Serial.print(F(" val="));           Serial.println(val);
-        hits++;
+        (*hits)++;
       }
       delay(60);
     }
   }
+}
+
+/* Sweeps the low block (7-in-1 layout) plus the NPK-RS block 0x001E..0x0020
+   and the JXCT config registers 0x0100..0x0101, so a non-standard map shows. */
+void scanRegisters() {
+  uint8_t hits = 0;
+
+  Serial.println(F("SOIL,SCAN,begin"));
+  scanRange(0x0000, 0x0030, &hits);
+  scanRange(0x001E, 0x0020, &hits);
+  scanRange(0x0100, 0x0101, &hits);
   Serial.print(F("SOIL,SCAN,end,hits="));
   Serial.println(hits);
 }
 
 
 void loop() {
-  uint16_t v[7];
+  uint16_t v[3] = { 0, 0, 0 };
   const char *err = "";
 
-  if (readProbe(v, &err)) {
+  if (readNpk(v, &err)) {
     digitalWrite(PIN_LED, HIGH);
-    Serial.print(F("SOIL,"));
-    Serial.print(v[0] / 10.0, 1); Serial.print(',');
-    Serial.print(v[1] / 10.0, 1); Serial.print(',');
-    Serial.print(v[2] / 1000.0, 2); Serial.print(',');
-    Serial.print(v[3] / 10.0, 2); Serial.print(',');
-    Serial.print(v[4]); Serial.print(',');
-    Serial.print(v[5]); Serial.print(',');
-    Serial.println(v[6]);
+    /* Four empty fields: this probe has no moisture / temperature / EC / pH
+       channel, so those stay null instead of showing a made-up number. */
+    Serial.print(F("SOIL,,,,"));
+    Serial.print(v[0]); Serial.print(',');
+    Serial.print(v[1]); Serial.print(',');
+    Serial.println(v[2]);
     digitalWrite(PIN_LED, LOW);
   } else {
     Serial.print(F("SOIL,ERR,"));
-    Serial.println(err);
+    Serial.print(err);
+    Serial.print(F(",n=")); Serial.print(v[0]);
+    Serial.print(F(",p=")); Serial.print(v[1]);
+    Serial.print(F(",k=")); Serial.println(v[2]);
   }
 
   delay(SAMPLE);

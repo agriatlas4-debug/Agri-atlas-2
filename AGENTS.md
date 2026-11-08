@@ -19,8 +19,9 @@ Read `README.md` first — it documents results, retraining, and sources.
 - Web UI: multi-page static app in `pi/web/` (no build step). HTML pages live in `templates/`; shared CSS in `assets/css/`; shared ES modules in `assets/js/core/`; one module per page in `assets/js/pages/`. Clean URLs map to templates (`/`, `/monitoring`, `/controls`, `/health`, `/stock`, `/alerts`, `/analytics`, `/users`, `/settings`); `/agri-atlas.html` redirects to `/`.
 
 ## Hardware (current, Nov 2026)
-- In use: DHT11 (GPIO4), MQ135 (D0 GPIO27 + ADS1115 A0; CO2 estimated from MQ135), 7-in-1 soil probe via HW-97 (MAX485) on the GPIO UART — DI pin 8, RO pin 10, RE+DE tied to GPIO17 (`AGRI_RS485_DE_PIN`), `/dev/serial0` 9600 8N1 slave 1, CSI camera (OV5647 via Picamera2) for vision, gpiozero relays for actuators (`RELAY_PINS` in `pi/controller.py`, active-low).
+- In use: DHT11 (GPIO4), MQ135 (D0 GPIO27 + ADS1115 A0; CO2 estimated from MQ135), CSI camera (OV5647 via Picamera2) for vision, gpiozero relays for actuators (`RELAY_PINS` in `pi/controller.py`, active-low).
 - No RS485 dongle: an Arduino Nano running `firmware/nano_soil_bridge` bridges the probe to USB instead (`AGRI_NPK_BACKEND=nano`, `AGRI_NANO_PORT=/dev/ttyUSB0`).
+- The fitted probe is a **JXBS-3001-NPK-RS** (label: 12-24 V DC): nitrogen, phosphorus and potassium only. Registers `0x001E..0x0020` = N, P, K in mg/kg; `soilTemp`, `moist`, `ph` and `ec` have no sensor and always report null.
 - Dropped/unused: FC-22, BME280, SCD30, DS18B20.
 - Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before this server can use those pins.
 - No simulator exists: a channel that cannot be read is reported as `null`, listed in `_meta.missing_channels`, and shown as "No data" in the dashboard. `/api/forecast` refuses to run until real logs have ≥13 rows.

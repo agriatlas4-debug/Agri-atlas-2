@@ -5,10 +5,13 @@ The hardware in the Kinigi prototype is:
   Air temp / RH ........ DHT11 (GPIO4)
   Air quality .......... MQ135 D0 (GPIO27) + A0 (ADS1115 A0)
   CO2 .................. MQ135 estimate
-  Soil ................. 7-in-1 RS485 probe via HW-97 (MAX485) on the GPIO
-                         UART: DI=pin 8, RO=pin 10, RE+DE=GPIO17. 9600 8N1,
-                         slave 1. Direction pin: HIGH = transmit.
-  Soil temperature ..... included in the RS485 probe
+  Soil NPK ............. JXBS-3001-NPK-RS probe (label: 12-24 V DC) behind an
+                         Arduino Nano + HW-97 (MAX485) bridge on USB serial,
+                         AGRI_NPK_BACKEND=nano: 9600 8N1, slave 1, registers
+                         0x001E..0x0020 = N, P, K in mg/kg.
+                         It measures nitrogen, phosphorus and potassium ONLY —
+                         there is no moisture, temperature, EC or pH channel on
+                         this hardware, so those report null.
 
 There is no simulator: a channel that cannot be read is reported as null and
 the API lists it under _meta.missing_channels. The dashboard shows "no data"
@@ -36,11 +39,12 @@ MQ135_R0 = float(os.environ.get("AGRI_MQ135_R0", "103.7"))
 MQ135_VCC = 5.0
 MQ135_DIVIDER = 2.0
 
-# 7-in-1 soil probe behind an HW-97 (MAX485) module on the GPIO UART.
-# RE and DE are jumpered together and driven by one GPIO: HIGH transmits,
-# LOW receives. /dev/serial0 is the GPIO UART (see config.txt enable_uart).
-# When no RS485 dongle is available an Arduino Nano can bridge the probe to
-# USB instead: AGRI_NPK_BACKEND=nano (see firmware/nano_soil_bridge).
+# NPK-RS soil probe (JXBS-3001-NPK-RS) behind an HW-97 (MAX485) module on the
+# GPIO UART. RE and DE are jumpered together and driven by one GPIO: HIGH
+# transmits, LOW receives. /dev/serial0 is the GPIO UART (see config.txt
+# enable_uart). This path is untested here — no RS485 dongle is fitted, so the
+# live rig uses the Nano bridge instead: AGRI_NPK_BACKEND=nano
+# (see firmware/nano_soil_bridge).
 NPK_BACKEND = os.environ.get("AGRI_NPK_BACKEND", "uart").lower()
 NPK_PORT = os.environ.get("AGRI_NPK_PORT", "/dev/serial0")
 NPK_BAUD = int(os.environ.get("AGRI_NPK_BAUD", "9600"))
@@ -77,11 +81,33 @@ _nano_stop = False
 _nano_value = None
 _nano_at = 0.0
 _nano_warn_at = float("-inf")
+_nano_link_at = 0.0          # last time a well-formed frame arrived from the probe
+
+
+def _nano_link_ok():
+    """True while the bridge is delivering valid frames, even all-zero ones.
+
+    Tells "probe out of soil / sensing dead" apart from "wiring is broken".
+    """
+    with _nano_lock:
+        return time.monotonic() - _nano_link_at < 15.0
+
+
+def _num_or_none(text):
+    """Bridge field to float, or None when the field is empty.
+
+    An empty field means "this probe has no such channel" (the NPK-only probe
+    sends four of them), which is different from a value of zero.
+    """
+    text = text.strip()
+    if text == "":
+        return None
+    return float(text)
 
 
 def _nano_loop():
     """Read the Arduino soil bridge: one 'SOIL,...' line every ~2 s."""
-    global _nano_value, _nano_at, _nano_warn_at
+    global _nano_value, _nano_at, _nano_warn_at, _nano_link_at
     while not _nano_stop:
         try:
             import serial
@@ -94,20 +120,29 @@ def _nano_loop():
                         continue
                     parts = line.split(",")
                     if len(parts) > 1 and parts[1] == "ERR":
+                        reason = parts[2] if len(parts) > 2 else "error"
+                        if reason == "zero":
+                            # A valid frame with all-zero nutrients: the link is
+                            # fine, the probe just has nothing to report.
+                            _nano_link_at = time.monotonic()
                         if time.monotonic() - _nano_warn_at > 300:
-                            print(f"[sensors] soil bridge: probe {parts[2] if len(parts) > 2 else 'error'}")
+                            print(f"[sensors] soil bridge: probe {reason}")
                             _nano_warn_at = time.monotonic()
                         continue
+                    if len(parts) < 8:
+                        continue
                     try:
-                        moist, temp, ec, ph, n, p, k = (float(x) for x in parts[1:8])
-                    except (ValueError, IndexError):
+                        values = [_num_or_none(x) for x in parts[1:8]]
+                    except ValueError:
+                        continue
+                    # SOIL,BOOT / SOIL,SCAN and friends land here as all-null.
+                    if all(v is None for v in values):
                         continue
                     with _nano_lock:
-                        _nano_value = {
-                            "moisture": moist, "temperature": temp, "ec": ec,
-                            "ph": ph, "n": n, "p": p, "k": k,
-                        }
+                        _nano_value = dict(zip(
+                            ("moisture", "temperature", "ec", "ph", "n", "p", "k"), values))
                         _nano_at = time.monotonic()
+                        _nano_link_at = _nano_at
         except Exception as e:
             if time.monotonic() - _nano_warn_at > 300:
                 print(f"[sensors] soil bridge unavailable on {NANO_PORT} ({e})")
@@ -275,7 +310,11 @@ def _crc16(data):
 
 
 def _read_npk():
-    """Read the 7-in-1 RS485 probe. Cached for 15 s; None when not connected."""
+    """Read the NPK-RS probe (0x001E..0x0020 = N, P, K). Cached for 15 s.
+
+    Returns None when the probe is not connected, or a dict whose moisture,
+    temperature, ec and ph entries are None — this probe has no such channel.
+    """
     global _npk_at, _npk_value, _npk_warn_at
     if NPK_BACKEND == "nano":
         return _read_nano()
@@ -284,7 +323,8 @@ def _read_npk():
         if now - _npk_at < 15.0:
             return _npk_value
         _npk_at = now
-        request = bytes([NPK_ADDRESS, 0x03, 0x00, 0x00, 0x00, 0x07])
+        # Read Holding Registers 0x001E..0x0020 (N, P, K) — the NPK-RS map.
+        request = bytes([NPK_ADDRESS, 0x03, 0x00, 0x1E, 0x00, 0x03])
         request += _crc16(request).to_bytes(2, "little")
         de = _rs485_driver()
         if de is None:
@@ -299,7 +339,7 @@ def _read_npk():
                 port.flush()          # bytes handed to the UART
                 time.sleep(0.002)     # last stop bit still shifting at 9600 baud
                 de.off()              # release the bus before listening
-                response = port.read(19)
+                response = port.read(11)
         except Exception as e:
             if now - _npk_warn_at > 300:
                 print(f"[sensors] NPK probe unavailable ({e})")
@@ -311,7 +351,7 @@ def _read_npk():
                 de.off()              # never leave the driver enabled
             except Exception:
                 pass
-        if len(response) != 19:
+        if len(response) != 11:
             if now - _npk_warn_at > 300:
                 seen = response.hex() or "no reply"
                 print(f"[sensors] NPK probe silent ({len(response)} bytes: {seen}); "
@@ -319,7 +359,7 @@ def _read_npk():
                 _npk_warn_at = now
             _npk_value = None
             return None
-        if response[1] != 0x03 or response[2] != 14:
+        if response[1] != 0x03 or response[2] != 6:
             if now - _npk_warn_at > 300:
                 print(f"[sensors] NPK probe framing error ({response.hex()})")
                 _npk_warn_at = now
@@ -331,14 +371,16 @@ def _read_npk():
                 _npk_warn_at = now
             _npk_value = None
             return None
-        moisture, temp, ec, ph, n, p, k = (
-            int.from_bytes(response[i:i + 2], "big") for i in range(3, 17, 2)
+        n, p, k = (
+            int.from_bytes(response[i:i + 2], "big") for i in range(3, 9, 2)
         )
+        # This probe has no moisture/temperature/EC/pH channel: report null
+        # rather than reading values from registers it does not implement.
         _npk_value = {
-            "moisture": moisture / 10.0,
-            "temperature": temp / 10.0,
-            "ec": ec / 1000.0,  # uS/cm -> mS/cm
-            "ph": ph / 10.0,
+            "moisture": None,
+            "temperature": None,
+            "ec": None,
+            "ph": None,
             "n": float(n),
             "p": float(p),
             "k": float(k),
@@ -346,8 +388,11 @@ def _read_npk():
         return _npk_value
 
 
-# Channels this hardware cannot measure at all (no sensor installed).
-NO_SENSOR = ("gas", "nh3", "o2", "soilO2")
+# Channels no installed sensor can measure. gas/nh3/o2/soilO2 have no hardware
+# at all, and the fitted probe is an NPK-only unit (JXBS-3001-NPK-RS) that has
+# no moisture, temperature, EC or pH channel — so those are "no sensor", not
+# "missing", even though they are absent from every reading.
+NO_SENSOR = ("gas", "nh3", "o2", "soilO2", "soilTemp", "moist", "ph", "ec")
 # Channels that should be real when the wiring is complete.
 MEASURED = ("airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec", "n", "p", "k")
 
@@ -366,21 +411,24 @@ def read_all():
 
     npk = _read_npk()
     if npk:
-        r["soilTemp"] = npk["temperature"]
-        r["moist"] = npk["moisture"]
-        r["ph"] = npk["ph"]
-        r["ec"] = npk["ec"]
-        r["n"], r["p"], r["k"] = npk["n"], npk["p"], npk["k"]
+        # The probe fills only the channels it actually has; the rest stay null
+        # because this hardware has no sensor for them.
+        for src, dst in (("moisture", "moist"), ("temperature", "soilTemp"),
+                         ("ec", "ec"), ("ph", "ph"),
+                         ("n", "n"), ("p", "p"), ("k", "k")):
+            if npk.get(src) is not None:
+                r[dst] = npk[src]
 
     # Extra live MQ135 values for the API; the logger ignores unknown fields.
     r["airPpm"] = round(air_ppm, 0) if air_ppm is not None else None
     r["airAlert"] = _mq135_alert()
 
-    missing = sorted(k for k in MEASURED if r[k] is None)
+    missing = sorted(k for k in MEASURED if r[k] is None and k not in NO_SENSOR)
     r["_meta"] = {
         "missing_channels": missing,
         "not_measured_channels": list(NO_SENSOR),
-        "soil_probe_connected": bool(npk),
+        "soil_probe_connected": bool(npk)
+            or (NPK_BACKEND == "nano" and _nano_link_ok()),
         "dht11_connected": climate is not None,
         "mq135_analog_connected": air_ppm is not None,
     }
