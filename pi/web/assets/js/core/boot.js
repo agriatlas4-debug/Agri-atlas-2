@@ -42,8 +42,8 @@ function updateLiveBits() {
 function primeLevels() {
   const readings = {};
   for (const p of PARAMS) {
-    const history = R.history[p.k];
-    readings[p.k] = history[history.length - 1].v;
+    const history = R.history[p.k] || [];
+    readings[p.k] = history.length ? history[history.length - 1].v : null;
   }
   R.readings = readings;
 
