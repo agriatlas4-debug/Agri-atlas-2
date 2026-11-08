@@ -18,6 +18,7 @@ Environment overrides:
   AGRI_DHT_PIN=4  AGRI_MQ135_D0_PIN=27
   AGRI_NPK_PORT=/dev/serial0  AGRI_NPK_BAUD=9600  AGRI_NPK_ADDRESS=1
   AGRI_RS485_DE_PIN=17
+  AGRI_NPK_BACKEND=uart|nano  AGRI_NANO_PORT=/dev/ttyUSB0  AGRI_NANO_BAUD=115200
   AGRI_MQ135_R0=103.7
 """
 import math
@@ -42,10 +43,16 @@ MQ135_DIVIDER = 2.0
 # 7-in-1 soil probe behind an HW-97 (MAX485) module on the GPIO UART.
 # RE and DE are jumpered together and driven by one GPIO: HIGH transmits,
 # LOW receives. /dev/serial0 is the GPIO UART (see config.txt enable_uart).
+# When no RS485 dongle is available an Arduino Nano can bridge the probe to
+# USB instead: AGRI_NPK_BACKEND=nano (see firmware/nano_soil_bridge).
+NPK_BACKEND = os.environ.get("AGRI_NPK_BACKEND", "uart").lower()
 NPK_PORT = os.environ.get("AGRI_NPK_PORT", "/dev/serial0")
 NPK_BAUD = int(os.environ.get("AGRI_NPK_BAUD", "9600"))
 NPK_ADDRESS = int(os.environ.get("AGRI_NPK_ADDRESS", "1"))
 RS485_DE_PIN = int(os.environ.get("AGRI_RS485_DE_PIN", "17"))
+
+NANO_PORT = os.environ.get("AGRI_NANO_PORT", "/dev/ttyUSB0")
+NANO_BAUD = int(os.environ.get("AGRI_NANO_BAUD", "115200"))
 
 _hw = {}
 _hw_lock = threading.Lock()
@@ -70,6 +77,61 @@ _npk_warn_at = float("-inf")  # -inf, not 0: uptime can be < 300 s at boot
 
 _rs485_de = None
 _rs485_de_failed = False
+
+_nano_lock = threading.Lock()
+_nano_started = False
+_nano_stop = False
+_nano_value = None
+_nano_at = 0.0
+_nano_warn_at = float("-inf")
+
+
+def _nano_loop():
+    """Read the Arduino soil bridge: one 'SOIL,...' line every ~2 s."""
+    global _nano_value, _nano_at, _nano_warn_at
+    while not _nano_stop:
+        try:
+            import serial
+            with serial.Serial(NANO_PORT, NANO_BAUD, timeout=1) as port:
+                port.reset_input_buffer()
+                print(f"[sensors] soil bridge connected on {NANO_PORT}")
+                while not _nano_stop:
+                    line = port.readline().decode("ascii", "replace").strip()
+                    if not line.startswith("SOIL,"):
+                        continue
+                    parts = line.split(",")
+                    if len(parts) > 1 and parts[1] == "ERR":
+                        if time.monotonic() - _nano_warn_at > 300:
+                            print(f"[sensors] soil bridge: probe {parts[2] if len(parts) > 2 else 'error'}")
+                            _nano_warn_at = time.monotonic()
+                        continue
+                    try:
+                        moist, temp, ec, ph, n, p, k = (float(x) for x in parts[1:8])
+                    except (ValueError, IndexError):
+                        continue
+                    with _nano_lock:
+                        _nano_value = {
+                            "moisture": moist, "temperature": temp, "ec": ec,
+                            "ph": ph, "n": n, "p": p, "k": k,
+                        }
+                        _nano_at = time.monotonic()
+        except Exception as e:
+            if time.monotonic() - _nano_warn_at > 300:
+                print(f"[sensors] soil bridge unavailable on {NANO_PORT} ({e}); using simulator")
+                _nano_warn_at = time.monotonic()
+            time.sleep(30.0)
+
+
+def _read_nano():
+    """Latest reading pushed by the bridge, or None while it is silent."""
+    global _nano_started
+    with _nano_lock:
+        if not _nano_started:
+            _nano_started = True
+            threading.Thread(target=_nano_loop, name="soil-bridge", daemon=True).start()
+        if _nano_value is not None and time.monotonic() - _nano_at < 10.0:
+            return _nano_value
+    return None
 
 
 def _rs485_driver():
@@ -236,6 +298,8 @@ def _read_npk():
     global _npk_at, _npk_value, _npk_warn_at
     if SIMULATE:
         return None
+    if NPK_BACKEND == "nano":
+        return _read_nano()
     now = time.monotonic()
     with _npk_lock:
         if now - _npk_at < 15.0:
@@ -360,8 +424,9 @@ def read_all():
 
 
 def close():
-    global _dht_stop
+    global _dht_stop, _nano_stop
     _dht_stop = True
+    _nano_stop = True
     for name in ("dht11", "mq135_d0"):
         dev = _hw.get(name)
         if dev is None:

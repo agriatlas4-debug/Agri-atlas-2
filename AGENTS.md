@@ -20,6 +20,7 @@ Read `README.md` first — it documents results, retraining, and sources.
 
 ## Hardware (current, Nov 2026)
 - In use: DHT11 (GPIO4), MQ135 (D0 GPIO27 + ADS1115 A0; CO2 estimated from MQ135), 7-in-1 soil probe via HW-97 (MAX485) on the GPIO UART — DI pin 8, RO pin 10, RE+DE tied to GPIO17 (`AGRI_RS485_DE_PIN`), `/dev/serial0` 9600 8N1 slave 1, CSI camera (OV5647 via Picamera2) for vision, gpiozero relays for actuators (`RELAY_PINS` in `pi/controller.py`, active-low).
+- No RS485 dongle: an Arduino Nano running `firmware/nano_soil_bridge` bridges the probe to USB instead (`AGRI_NPK_BACKEND=nano`, `AGRI_NANO_PORT=/dev/ttyUSB0`).
 - Dropped/unused: FC-22, BME280, SCD30, DS18B20.
 - Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before this server can use those pins.
 - NPK probe (HW-97 on the GPIO UART): if `/dev/serial0` cannot be opened or the response fails its CRC check, the sensor layer falls back to the simulator.
