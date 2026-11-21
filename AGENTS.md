@@ -22,6 +22,8 @@ Read `README.md` first — it documents results, retraining, and sources.
 - In use: DHT11 (GPIO4), MQ135 (D0 GPIO27 + ADS1115 A0; CO2 estimated from MQ135), CSI camera (OV5647 via Picamera2) for vision, gpiozero relays for actuators (`RELAY_PINS` in `pi/controller.py`, active-low).
 - No RS485 dongle: an Arduino Nano running `firmware/nano_soil_bridge` bridges the probe to USB instead (`AGRI_NPK_BACKEND=nano`, `AGRI_NANO_PORT=/dev/ttyUSB0`).
 - The fitted probe is a **JXBS-3001-NPK-RS** (label: 12-24 V DC): nitrogen, phosphorus and potassium only. Registers `0x001E..0x0020` = N, P, K in mg/kg; `soilTemp`, `moist`, `ph` and `ec` have no sensor and always report null.
+- The bridge autodetects the probe map at boot and prints `SOIL,BOOT,map=npk|7in1`. A **JXBS-3001-TR-RS** ("7-in-1") is supported without code changes: registers `0x0000..0x0006` = moisture, temperature, EC, pH, N, P, K (raw; `pi/sensors.py` applies the 0.1 scalings). Jumper A1 to GND forces the NPK map; A0 to GND sweeps the register map at boot.
+- Whether a soil channel is "no sensor" or "missing" is now decided per reading: an empty field from the bridge means the probe has no such channel and the channel is listed in `_meta.not_measured_channels`; a null without that marker is a wiring fault.
 - Dropped/unused: FC-22, BME280, SCD30, DS18B20.
 - Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before this server can use those pins.
 - No simulator exists: a channel that cannot be read is reported as `null`, listed in `_meta.missing_channels`, and shown as "No data" in the dashboard. `/api/forecast` refuses to run until real logs have ≥13 rows.

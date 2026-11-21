@@ -11,6 +11,9 @@ NPK probe (JXBS-3001-NPK-RS) ──A/B── HW-97 ──TTL── Nano ──US
                                   D7 = DE   (active high)
 ```
 
+The same bridge works with a **JXBS-3001-TR-RS** ("7-in-1") probe; the firmware
+detects which one is attached at boot (see *Two probe maps* below).
+
 The Nano is 5 V logic, so `DI` and `RO` connect directly — no series
 resistor or divider, and no GPIO pin conflicts on the Pi.
 
@@ -39,21 +42,43 @@ This model measures **nitrogen, phosphorus and potassium only** — there is no
 moisture, temperature, EC or pH channel in it, so those four are reported as
 null rather than read from registers the probe does not implement.
 
+## Two probe maps
+
+The firmware asks for the 7-in-1 block first and only keeps the answer if it
+looks like real telemetry (moisture ≤ 100 %, temperature −40..100 °C, EC
+≤ 20000 µS/cm, pH ≤ 14.0, and not all-zero). Otherwise it uses the NPK-RS
+block. Which map was chosen is printed once at boot:
+
+```
+SOIL,BOOT,map=npk        NPK-RS: 0x001E..0x0020 = N, P, K (mg/kg)
+SOIL,BOOT,map=7in1       TR-RS:  0x0000..0x0006 = moisture, temperature,
+                                 EC, pH, N, P, K (raw registers)
+```
+
+Raw registers go out over the wire and `pi/sensors.py` applies the 0.1 scalings
+for moisture, temperature and pH — the bridge stays dumb, so a swapped probe
+needs no Pi-side change. Temperature is sent signed, so sub-zero soil reads
+`-50` (= −5.0 °C) rather than 65486.
+
+Jumper **A1 to GND** to skip autodetection and force the NPK-RS map.
+
 ## Flash
 
 Arduino IDE → open `nano_soil_bridge.ino` → board *Arduino Nano* → correct
 processor (old bootloader on most clones) → Upload. Then open the serial
-monitor at **115200**; you should see one line every 2 s:
+monitor at **115200**; you should see one line every 1 s:
 
 ```
-SOIL,,,,36,104,110          N, P, K in mg/kg (registers 0x001E..0x0020)
-SOIL,ERR,zero,n=0,p=0,k=0   valid frame, no nutrients to report
-SOIL,ERR,timeout            probe never answered
+SOIL,BOOT,map=npk                     autodetected map
+SOIL,,,,36,104,110                    NPK-RS: N, P, K in mg/kg (0x001E..0x0020)
+SOIL,235,218,1450,68,36,104,110       TR-RS:  moisture, temp, EC, pH, N, P, K
+SOIL,ERR,zero,n=0,p=0,k=0             valid frame, no nutrients to report
+SOIL,ERR,timeout                      probe never answered
 ```
 
-The first three fields after `SOIL,` are empty on purpose: this probe has no
-moisture / temperature / EC / pH channel, and the Pi maps empty fields to
-`null`.
+Empty fields are on purpose: a channel the fitted probe does not have is sent
+blank and the Pi maps it to `null`, so the dashboard shows "No data" instead of
+a made-up value.
 
 ## Point the Pi at it
 
@@ -71,9 +96,9 @@ curl -s localhost:8000/api/readings | python3 -m json.tool | grep -E 'probe|simu
 `soil_probe_connected` turns `true` once a valid frame arrives. If the Nano
 prints `SOIL,ERR,...`, the Pi log mirrors it as
 `[sensors] soil bridge: probe <reason>` — `timeout` means the probe never
-answered (power/A-B), `crc`/`framing` mean it answered but garbled, and
-`zero` means it answered with a valid frame but N, P and K are all 0. Nutrients
-are never all zero in real soil, so an all-zero frame is deliberately *not*
+answered (power/A-B), `crc`/`framing`/`short` mean it answered but garbled, and
+`zero` means it answered with a valid frame but every value is 0. Nutrients are
+never all zero in real soil, so an all-zero frame is deliberately *not*
 accepted as a measurement — it means the probe is out of soil, or its sensing
 element is dead. `soil_probe_connected` still turns `true` for a zero frame, so
 you can tell a live link with nothing to measure from broken wiring.
@@ -91,9 +116,39 @@ SOIL,SCAN,fn=0x3 reg=0 val=0
 SOIL,SCAN,end,hits=20
 ```
 
+It then sweeps the **link settings** — baud 4800/9600/19200/38400 × slave 1–3 ×
+both function codes × both register blocks — and prints whatever answers:
+
+```
+SOIL,SCAN,link,begin
+SOIL,SCAN,link,baud=9600,slave=1,fn=0x3,map=npk,n=36,p=104,k=110
+SOIL,SCAN,link,end,hits=2
+```
+
+`hits=0` on both sweeps means the probe never answered at any setting: that is
+power, ground or the A/B pair — not a register-map problem. A hit at a baud
+other than 9600 means the probe was reconfigured; change `BAUD` in the sketch.
+
+Both sweeps can also be run **on demand without a jumper** — send `SCAN` (or
+`LINK`) over the USB serial port at 115200:
+
+```bash
+sudo systemctl stop agri-atlas-2
+python3 -c "import serial,time; p=serial.Serial('/dev/ttyUSB0',115200,timeout=1); \
+time.sleep(2); p.write(b'SCAN\n'); print(p.read(400).decode())"
+sudo systemctl start agri-atlas-2
+```
+
+`MAP` prints the detected map. Commands are ignored unless sent, so the Pi can
+keep the port open.
+
 Leave A0 floating for normal operation. A probe that answers the sweep but
 returns 0 in `0x001E..0x0020` has a working MCU and transceiver but no live
 sensing element (or is sitting in air).
+
+This sweep is also the quickest way to identify a probe you are not sure about:
+a 7-in-1 answers `0x0000..0x0006` with plausible values, an NPK-RS answers only
+`0x001E..0x0020`.
 
 The port name may be `/dev/ttyACM0` on boards with a native USB MCU. Check
 with `ls /dev/tty{USB,ACM}*` after plugging in.

@@ -5,13 +5,17 @@ The hardware in the Kinigi prototype is:
   Air temp / RH ........ DHT11 (GPIO4)
   Air quality .......... MQ135 D0 (GPIO27) + A0 (ADS1115 A0)
   CO2 .................. MQ135 estimate
-  Soil NPK ............. JXBS-3001-NPK-RS probe (label: 12-24 V DC) behind an
-                         Arduino Nano + HW-97 (MAX485) bridge on USB serial,
-                         AGRI_NPK_BACKEND=nano: 9600 8N1, slave 1, registers
-                         0x001E..0x0020 = N, P, K in mg/kg.
-                         It measures nitrogen, phosphorus and potassium ONLY —
-                         there is no moisture, temperature, EC or pH channel on
-                         this hardware, so those report null.
+  Soil probe ........... RS485 probe behind an Arduino Nano + HW-97 (MAX485)
+                         bridge on USB serial, AGRI_NPK_BACKEND=nano:
+                         9600 8N1, slave 1. The bridge autodetects the map:
+                           JXBS-3001-NPK-RS  0x001E..0x0020 = N, P, K (mg/kg);
+                                             no moisture/temp/EC/pH channel.
+                           JXBS-3001-TR-RS   0x0000..0x0006 = moisture,
+                                             temperature, EC, pH, N, P, K
+                                             (raw registers, scaled here).
+                         A channel the fitted probe does not have is sent as an
+                         empty field by the bridge and reported as null, listed
+                         under _meta.not_measured_channels.
 
 There is no simulator: a channel that cannot be read is reported as null and
 the API lists it under _meta.missing_channels. The dashboard shows "no data"
@@ -54,6 +58,16 @@ RS485_DE_PIN = int(os.environ.get("AGRI_RS485_DE_PIN", "17"))
 NANO_PORT = os.environ.get("AGRI_NANO_PORT", "/dev/ttyUSB0")
 NANO_BAUD = int(os.environ.get("AGRI_NANO_BAUD", "115200"))
 
+# Soil channels in bridge wire order and the scale from raw register units to
+# engineering units for the 7-in-1 map (JXBS-3001-TR-RS). The NPK-RS map only
+# fills n/p/k, whose scale is 1.
+SOIL_CHANNELS = ("moisture", "temperature", "ec", "ph", "n", "p", "k")
+SOIL_SCALE = (0.1, 0.1, 1.0, 0.1, 1.0, 1.0, 1.0)
+SOIL_ROUND = (1, 1, 0, 1, 0, 0, 0)
+SOIL_TO_READING = (("moisture", "moist"), ("temperature", "soilTemp"),
+                   ("ec", "ec"), ("ph", "ph"),
+                   ("n", "n"), ("p", "p"), ("k", "k"))
+
 _hw = {}
 _hw_lock = threading.Lock()
 _failed_at = {}
@@ -79,6 +93,7 @@ _nano_lock = threading.Lock()
 _nano_started = False
 _nano_stop = False
 _nano_value = None
+_nano_absent = set()         # soil channels the probe says it does not have
 _nano_at = 0.0
 _nano_warn_at = float("-inf")
 _nano_link_at = 0.0          # last time a well-formed frame arrived from the probe
@@ -105,9 +120,33 @@ def _num_or_none(text):
     return float(text)
 
 
+def _parse_soil_line(line):
+    """'SOIL,<m>,<t>,<ec>,<ph>,<n>,<p>,<k>' -> dict in engineering units.
+
+    Raw registers are scaled here (7-in-1 map: moisture/pH/temperature are
+    tenths). An empty field stays None: this probe has no such channel.
+    Returns None for any line that is not a sample (SOIL,BOOT / SOIL,SCAN /
+    short or malformed lines).
+    """
+    parts = line.split(",")
+    if len(parts) < 8 or parts[1] in ("ERR", "BOOT", "SCAN"):
+        return None
+    try:
+        raw = [_num_or_none(x) for x in parts[1:8]]
+    except ValueError:
+        return None
+    if all(v is None for v in raw):
+        return None
+    return {
+        name: (None if v is None else round(v * scale, digits))
+        for name, v, scale, digits in zip(
+            SOIL_CHANNELS, raw, SOIL_SCALE, SOIL_ROUND)
+    }
+
+
 def _nano_loop():
     """Read the Arduino soil bridge: one 'SOIL,...' line every ~2 s."""
-    global _nano_value, _nano_at, _nano_warn_at, _nano_link_at
+    global _nano_value, _nano_absent, _nano_at, _nano_warn_at, _nano_link_at
     while not _nano_stop:
         try:
             import serial
@@ -129,18 +168,12 @@ def _nano_loop():
                             print(f"[sensors] soil bridge: probe {reason}")
                             _nano_warn_at = time.monotonic()
                         continue
-                    if len(parts) < 8:
-                        continue
-                    try:
-                        values = [_num_or_none(x) for x in parts[1:8]]
-                    except ValueError:
-                        continue
-                    # SOIL,BOOT / SOIL,SCAN and friends land here as all-null.
-                    if all(v is None for v in values):
+                    values = _parse_soil_line(line)
+                    if values is None:
                         continue
                     with _nano_lock:
-                        _nano_value = dict(zip(
-                            ("moisture", "temperature", "ec", "ph", "n", "p", "k"), values))
+                        _nano_value = values
+                        _nano_absent = {n for n, v in values.items() if v is None}
                         _nano_at = time.monotonic()
                         _nano_link_at = _nano_at
         except Exception as e:
@@ -389,12 +422,21 @@ def _read_npk():
 
 
 # Channels no installed sensor can measure. gas/nh3/o2/soilO2 have no hardware
-# at all, and the fitted probe is an NPK-only unit (JXBS-3001-NPK-RS) that has
-# no moisture, temperature, EC or pH channel — so those are "no sensor", not
-# "missing", even though they are absent from every reading.
-NO_SENSOR = ("gas", "nh3", "o2", "soilO2", "soilTemp", "moist", "ph", "ec")
+# at all. Which soil channels exist depends on the probe: the NPK-RS has no
+# moisture/temperature/EC/pH channel, so the bridge sends an empty field and we
+# report that channel as "no sensor" rather than as a wiring fault.
+NO_SENSOR = ("gas", "nh3", "o2", "soilO2")
 # Channels that should be real when the wiring is complete.
 MEASURED = ("airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec", "n", "p", "k")
+
+
+def _absent_soil():
+    """Soil channels the fitted probe has no sensor for (bridge wire names)."""
+    if NPK_BACKEND == "nano":
+        with _nano_lock:
+            return set(_nano_absent)
+    # GPIO-UART path only ever asks for 0x001E..0x0020.
+    return {"moisture", "temperature", "ec", "ph"}
 
 
 def read_all():
@@ -413,9 +455,7 @@ def read_all():
     if npk:
         # The probe fills only the channels it actually has; the rest stay null
         # because this hardware has no sensor for them.
-        for src, dst in (("moisture", "moist"), ("temperature", "soilTemp"),
-                         ("ec", "ec"), ("ph", "ph"),
-                         ("n", "n"), ("p", "p"), ("k", "k")):
+        for src, dst in SOIL_TO_READING:
             if npk.get(src) is not None:
                 r[dst] = npk[src]
 
@@ -423,10 +463,14 @@ def read_all():
     r["airPpm"] = round(air_ppm, 0) if air_ppm is not None else None
     r["airAlert"] = _mq135_alert()
 
-    missing = sorted(k for k in MEASURED if r[k] is None and k not in NO_SENSOR)
+    absent = _absent_soil()
+    not_measured = list(NO_SENSOR) + [dst for src, dst in SOIL_TO_READING
+                                      if src in absent]
+    missing = sorted(k for k in MEASURED
+                     if r[k] is None and k not in not_measured)
     r["_meta"] = {
         "missing_channels": missing,
-        "not_measured_channels": list(NO_SENSOR),
+        "not_measured_channels": not_measured,
         "soil_probe_connected": bool(npk)
             or (NPK_BACKEND == "nano" and _nano_link_ok()),
         "dht11_connected": climate is not None,
