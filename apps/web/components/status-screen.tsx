@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw, ServerOff } from "lucide-react";
+import { RotateCcw, ServerOff } from "lucide-react";
 
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,12 @@ export function StatusScreen({ state, title, description, countdown = 0, retryin
 
           {failed ? (
             <Button className="status-action" variant="primary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
-              {retrying ? null : <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />}
+              <RotateCcw
+                size={15}
+                strokeWidth={2}
+                aria-hidden="true"
+                className={retrying ? "animate-spin" : undefined}
+              />
               Try again
             </Button>
           ) : null}

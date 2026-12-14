@@ -20,6 +20,9 @@ const HIDDEN_PATHS = new Set(["/stock"]);
 const AUTO_RETRIES = 3;
 const AUTO_RETRY_SECONDS = 5;
 
+/** Heading (and tab title) for the unreachable-server screen. */
+const SERVER_ERROR_TITLE = "Can't reach the farm server";
+
 export function RouteFrame({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
@@ -75,6 +78,17 @@ function RouteContent({ children }: { children: ReactNode }) {
     if (error) setAttempts(0);
   }, [error]);
 
+  // While the error screen is up, the tab must not keep the underlying page's
+  // title (e.g. "Overview — Agri-Atlas"); restore it once the error clears.
+  useEffect(() => {
+    if (!error) return;
+    const previous = document.title;
+    document.title = `${SERVER_ERROR_TITLE} — Agri-Atlas`;
+    return () => {
+      document.title = previous;
+    };
+  }, [error]);
+
   // Retry on a timer instead of leaving the user at a dead end, then stop so a
   // down server is not polled from every open tab.
   useEffect(() => {
@@ -108,8 +122,8 @@ function RouteContent({ children }: { children: ReactNode }) {
       return (
         <StatusScreen
           state="error"
-          title={error}
-          description="The dashboard can't reach the greenhouse server. Check that it's powered and on the same network, then try again."
+          title={SERVER_ERROR_TITLE}
+          description="Check that the greenhouse server is powered and on the same network, then try again."
           countdown={countdown}
           retrying={retrying}
           onRetry={manualRetry}
@@ -131,8 +145,8 @@ function RouteContent({ children }: { children: ReactNode }) {
       return (
         <StatusScreen
           state="error"
-          title={error}
-          description="The dashboard can't reach the greenhouse server. Check that it's powered and on the same network, then try again."
+          title={SERVER_ERROR_TITLE}
+          description="Check that the greenhouse server is powered and on the same network, then try again."
           countdown={countdown}
           retrying={retrying}
           onRetry={manualRetry}
