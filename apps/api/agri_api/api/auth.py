@@ -12,16 +12,27 @@ from ..services.auth import AUTH_COOKIE, SESSION_TTL, AuthError
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 
+def _cookie_flags(settings: Settings) -> tuple[bool, str]:
+    """(secure, samesite) for the session cookie.
+
+    SameSite=None is only honoured on Secure cookies, so crossing sites forces
+    Secure on even when AGRI_COOKIE_SECURE is unset.
+    """
+    same_site = settings.cookie_samesite if settings.cookie_samesite in {"lax", "strict", "none"} else "lax"
+    return (settings.session_cookie_secure or same_site == "none"), same_site
+
+
 def _session_response(payload: dict[str, Any], session_token: str, csrf_token: str) -> Any:
     settings: Settings = get_settings()
+    secure, same_site = _cookie_flags(settings)
     response = jsonify({**payload, "csrfToken": csrf_token})
     response.set_cookie(
         AUTH_COOKIE,
         session_token,
         max_age=SESSION_TTL,
         httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite="Lax",
+        secure=secure,
+        samesite=same_site,
         path="/",
     )
     response.headers["Cache-Control"] = "no-store"
@@ -87,12 +98,13 @@ def logout() -> Any:
     get_auth().revoke_session(request.cookies.get(AUTH_COOKIE))
     settings: Settings = get_settings()
     response = jsonify({"ok": True})
+    secure, same_site = _cookie_flags(settings)
     response.delete_cookie(
         AUTH_COOKIE,
         path="/",
         httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite="Lax",
+        secure=secure,
+        samesite=same_site,
     )
     response.headers["Cache-Control"] = "no-store"
     return response

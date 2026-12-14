@@ -41,6 +41,12 @@ class Settings:
     bootstrap_invite: str = os.environ.get("AGRI_BOOTSTRAP_INVITE", "").strip()
     # Set to 1 when the API is served over HTTPS.
     session_cookie_secure: bool = field(default_factory=lambda: _flag("AGRI_COOKIE_SECURE", False))
+    # Cross-site hosting (dashboard on Vercel, API on Railway under different
+    # domains) needs "none"; browsers then require Secure, which api/auth.py
+    # forces regardless of AGRI_COOKIE_SECURE.
+    cookie_samesite: str = field(
+        default_factory=lambda: (os.environ.get("AGRI_COOKIE_SAMESITE", "lax").strip().lower() or "lax")
+    )
     # Age after which the dashboard calls the device offline (3 missed samples).
     stale_seconds: int = int(os.environ.get("AGRI_STALE_SECONDS", "900"))
 

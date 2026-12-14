@@ -20,7 +20,8 @@ from agri_api import create_app  # noqa: E402
 def main() -> None:
     app = create_app()
     settings = app.extensions["agri_settings"]
-    port = settings.port
+    # Railway/Fly inject PORT; the Pi keeps using AGRI_PORT via Settings.
+    port = int(os.environ.get("PORT") or settings.port)
     store = app.extensions["agri_store"]
     print(f"Agri-Atlas API on http://0.0.0.0:{port} ({store.describe()['backend']})")
     try:

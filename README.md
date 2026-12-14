@@ -170,10 +170,16 @@ python pi/agent.py
 # periodic photo check:          AGRI_VISION_SECONDS=3600
 ```
 
+### Hosted (Vercel + Railway)
+
+`Dockerfile`, `railway.json` and `.dockerignore` deploy the API to Railway;
+the dashboard builds on Vercel with `pnpm build:web`. Railway needs the Postgres
+plugin (`AGRI_DATABASE_URL`) because the container filesystem is ephemeral.
+Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
+
 `AGRI_POST_SECONDS` overrides the sampling interval; otherwise the agent follows
 the `interval_s` the API sends (default `AGRI_LOG_SECONDS`, 300). When
-`AGRI_INGEST_TOKEN` is unset the API only accepts ingest from loopback, so a
-public deployment cannot be written to anonymously.
+`AGRI_INGEST_TOKEN` is unset the API only accepts ingest from loopback, so apublic deployment cannot be written to anonymously.
 
 Forecasts need at least 1 hour of logged data (13 samples at 5-minute
 intervals); 12 hours gives the fault detector full context. Channels the

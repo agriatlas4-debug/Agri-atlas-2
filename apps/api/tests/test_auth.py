@@ -227,3 +227,18 @@ def test_db_ingest_token_overrides_env_and_can_be_cleared(anon_client, app):
 
     store.clear_ingest_token()
     assert store.configured_ingest_token(settings.ingest_token) == 'test-ingest'
+
+
+def test_cross_site_hosting_forces_secure_none_cookie(app, settings):
+    """Vercel dashboard + Railway API: SameSite=None and Secure, without AGRI_COOKIE_SECURE."""
+    from dataclasses import replace
+
+    app.extensions["agri_settings"] = replace(settings, cookie_samesite="none", session_cookie_secure=False)
+    client = app.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+
+    response = client.post("/api/auth/register", json=_registration_payload())
+    assert response.status_code == 201, response.get_json()
+    cookie = response.headers["Set-Cookie"]
+    assert "SameSite=None" in cookie
+    assert "Secure" in cookie

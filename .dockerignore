@@ -1,0 +1,32 @@
+# Version control and local environments
+.git
+.github
+.venv
+venv
+
+# Python caches
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+
+# Node workspace: the dashboard is deployed to Vercel, not shipped here
+node_modules
+**/node_modules
+.pnpm-store
+.turbo
+packages
+apps/web
+pnpm-lock.yaml
+
+# Tests, one-off scripts and training scratch
+apps/api/tests
+apps/api/scripts
+data
+firmware
+pi
+
+# Runtime state: Postgres holds the data in a hosted deploy and the API
+# recreates apps/api/data/ on boot.
+apps/api/data
+*.log
