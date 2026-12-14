@@ -19,6 +19,11 @@ apps/web/.next/
 apps/web/out/
 apps/api/static_build/
 
+# Secrets: .env holds the ingest token and bootstrap invite; the example is tracked
+.env
+.env.local
+.env.*.local
+
 # Runtime logs / databases
 apps/api/*.log
 apps/api/data/*.db

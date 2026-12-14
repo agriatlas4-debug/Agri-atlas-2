@@ -38,7 +38,7 @@ SQLite file and `sensor_log.csv` are wiped on every deploy.
 
 ### 1.3 Variables
 
-Service → **Variables** → add:
+Service → **Variables** → add (`.env.example` in the repo mirrors this list):
 
 | Variable | Value |
 |---|---|
