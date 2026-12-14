@@ -304,6 +304,75 @@ class AuthService:
         with self.store.connect() as con:
             con.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (_token_hash(raw_session),))
 
+    def create_password_reset(self, identifier: object) -> dict[str, Any] | None:
+        """Issue a single-use reset token for an active account, or None.
+
+        Returns the raw token once; only its hash is stored. Any earlier
+        outstanding reset for the same account is discarded.
+        """
+        login = str(identifier or "").strip().lower()
+        if not login or len(login) > 320:
+            return None
+        now = _now()
+        ttl_minutes = max(5, min(self.settings.reset_ttl_minutes, 24 * 60))
+        expires = now + timedelta(minutes=ttl_minutes)
+        token = secrets.token_urlsafe(32)
+        with self.store.connect() as con:
+            con.lock_for_write()
+            row = con.execute(
+                self.account_query()
+                + "WHERE (lower(a.username) = ? OR lower(a.email) = ?) AND u.active = 1 LIMIT 1",
+                (login, login),
+            ).fetchone()
+            if row is None:
+                return None
+            con.execute("DELETE FROM auth_password_resets WHERE expires_at <= ?", (_stamp(now),))
+            con.execute("DELETE FROM auth_password_resets WHERE account_id = ?", (int(row["id"]),))
+            con.insert_id(
+                "INSERT INTO auth_password_resets (account_id, token_hash, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?)",
+                (int(row["id"]), _token_hash(token), _stamp(now), _stamp(expires)),
+            )
+        return {"token": token, "account": _public_account(row), "expires_at": _stamp(expires), "ttl_minutes": ttl_minutes}
+
+    def reset_password(self, token: object, password: object) -> None:
+        """Set a new password from a valid reset token and sign out every session."""
+        raw = str(token or "").strip()
+        secret = str(password or "")
+        if not raw or len(raw) > 512:
+            raise AuthError("This reset link is invalid or has expired. Request a new one.", 400)
+        if len(secret) < 12 or len(secret) > 128:
+            raise AuthError("Password must be between 12 and 128 characters.", 400)
+        now = _stamp()
+        with self.store.connect() as con:
+            con.lock_for_write()
+            row = con.execute(
+                "SELECT r.id, r.account_id, r.expires_at, r.used_at, u.active "
+                "FROM auth_password_resets AS r "
+                "JOIN auth_accounts AS a ON a.id = r.account_id "
+                "JOIN users AS u ON u.id = a.user_id "
+                "WHERE r.token_hash = ?",
+                (_token_hash(raw),),
+            ).fetchone()
+            if (
+                row is None
+                or row["used_at"] is not None
+                or str(row["expires_at"]) <= now
+                or not bool(row["active"])
+            ):
+                raise AuthError("This reset link is invalid or has expired. Request a new one.", 400)
+            account_id = int(row["account_id"])
+            con.execute(
+                "UPDATE auth_accounts SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(secret, method="scrypt"), account_id),
+            )
+            con.execute("UPDATE auth_password_resets SET used_at = ? WHERE id = ?", (now, int(row["id"])))
+            con.execute(
+                "DELETE FROM auth_password_resets WHERE account_id = ? AND id != ?",
+                (account_id, int(row["id"])),
+            )
+            con.execute("DELETE FROM auth_sessions WHERE account_id = ?", (account_id,))
+
     def device_authorized(self) -> bool:
         token = self.store.configured_ingest_token(self.settings.ingest_token)
         if token:
@@ -411,7 +480,12 @@ def register_auth_guards(app) -> None:
         if path.startswith("/api/auth/"):
             if path in {"/api/auth/session"}:
                 return None
-            if path in {"/api/auth/login", "/api/auth/register"}:
+            if path in {
+                "/api/auth/login",
+                "/api/auth/register",
+                "/api/auth/forgot-password",
+                "/api/auth/reset-password",
+            }:
                 if not _origin_allowed(service.settings):
                     return jsonify({"ok": False, "error": "Request origin is not allowed."}), 403
                 return None
@@ -445,7 +519,7 @@ def register_auth_guards(app) -> None:
         if path.startswith("/_next/") or path in {"/favicon.svg", "/greenhouse-auth.jpg", "/robots.txt"}:
             return None
 
-        if path in {"/sign-in", "/create-account"}:
+        if path in {"/sign-in", "/create-account", "/forgot-password", "/reset-password"}:
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
                 return redirect("/")
             return None

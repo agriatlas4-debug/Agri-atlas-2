@@ -1,3 +1,12 @@
+import re
+from dataclasses import replace
+
+import pytest
+
+from agri_api import create_app
+from agri_api.services import mailer
+from tests.conftest import AuthClient
+
 ORIGIN = {"Origin": "http://localhost:3000"}
 
 
@@ -251,3 +260,147 @@ def test_health_is_public_for_uptime_probes(anon_client):
     payload = response.get_json()
     assert payload["ok"] is True
     assert "database" in payload
+
+
+# ------------------------------------------------------------ password reset
+
+
+def _smtp_app(settings, monkeypatch):
+    sent: list[dict[str, str]] = []
+
+    def fake_send(settings, to_email, subject, body):  # noqa: ANN001
+        sent.append({"to": to_email, "subject": subject, "body": body})
+
+    monkeypatch.setattr(mailer, "send_email", fake_send)
+    configured = replace(
+        settings,
+        smtp_host="smtp.test",
+        smtp_port=2525,
+        smtp_from="no-reply@agri.test",
+        smtp_security="none",
+        dashboard_url="",
+    )
+    application = create_app(configured, start_workers=False)
+    application.config.update(TESTING=True)
+    application.test_client_class = AuthClient
+    return application, sent
+
+
+def _registered_client(application):
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    response = client.post(
+        "/api/auth/register",
+        json=_registration_payload(email="aline@example.rw", username="aline.uwase"),
+    )
+    assert response.status_code == 201, response.get_json()
+    client.csrf_token = response.get_json()["csrfToken"]
+    return client
+
+
+def _reset_token(body: str) -> str:
+    match = re.search(r"/reset-password/\?token=([A-Za-z0-9_\-]+)", body)
+    assert match, body
+    return match.group(1)
+
+
+def test_forgot_password_emails_single_use_reset_link(settings, monkeypatch):
+    application, sent = _smtp_app(settings, monkeypatch)
+    signed_in = _registered_client(application)
+    stranger = application.test_client()
+    stranger.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+
+    unknown = stranger.post("/api/auth/forgot-password", json={"identifier": "nobody@example.rw"})
+    assert unknown.status_code == 200
+    assert unknown.get_json()["ok"] is True
+    assert sent == []
+
+    response = stranger.post("/api/auth/forgot-password", json={"identifier": "aline@example.rw"})
+    assert response.status_code == 200
+    assert "reset link" in response.get_json()["message"]
+    assert len(sent) == 1
+    assert sent[0]["to"] == "aline@example.rw"
+    assert "reset" in sent[0]["subject"].lower()
+    token = _reset_token(sent[0]["body"])
+
+    reset = stranger.post(
+        "/api/auth/reset-password",
+        json={"token": token, "password": "a-brand-new-password-2026"},
+    )
+    assert reset.status_code == 200
+
+    # Every existing session is signed out and the old password stops working.
+    assert signed_in.get("/api/auth/session").get_json()["authenticated"] is False
+    old = stranger.post(
+        "/api/auth/login",
+        json={"identifier": "aline@example.rw", "password": "a-long-test-password-2026"},
+    )
+    assert old.status_code == 401
+    new = stranger.post(
+        "/api/auth/login",
+        json={"identifier": "aline@example.rw", "password": "a-brand-new-password-2026"},
+    )
+    assert new.status_code == 200
+
+    reused = stranger.post(
+        "/api/auth/reset-password",
+        json={"token": token, "password": "another-long-password-2026"},
+    )
+    assert reused.status_code == 400
+
+
+def test_reset_password_rejects_expired_token_and_short_password(settings, monkeypatch):
+    application, sent = _smtp_app(settings, monkeypatch)
+    _registered_client(application)
+    stranger = application.test_client()
+    stranger.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+
+    assert stranger.post("/api/auth/forgot-password", json={"identifier": "aline.uwase"}).status_code == 200
+    token = _reset_token(sent[0]["body"])
+
+    short = stranger.post("/api/auth/reset-password", json={"token": token, "password": "too-short"})
+    assert short.status_code == 400
+    assert "12 and 128" in short.get_json()["error"]
+
+    store = application.extensions["agri_store"]
+    with store.connect() as con:
+        con.execute(
+            "UPDATE auth_password_resets SET expires_at = ?",
+            ("2000-01-01T00:00:00+00:00",),
+        )
+    expired = stranger.post(
+        "/api/auth/reset-password",
+        json={"token": token, "password": "a-brand-new-password-2026"},
+    )
+    assert expired.status_code == 400
+    assert "invalid or has expired" in expired.get_json()["error"]
+
+
+def test_forgot_password_reports_unconfigured_smtp(client, anon_client):
+    response = anon_client.post("/api/auth/forgot-password", json={"identifier": "tester@example.com"})
+    assert response.status_code == 503
+    assert "not configured" in response.get_json()["error"]
+
+
+def test_reset_endpoints_require_allowed_origin_and_new_pages_are_public(app, settings):
+    bare = app.test_client()
+    blocked = bare.post("/api/auth/forgot-password", json={"identifier": "tester@example.com"})
+    assert blocked.status_code == 403
+    blocked_reset = bare.post("/api/auth/reset-password", json={"token": "x", "password": "y" * 20})
+    assert blocked_reset.status_code == 403
+
+    for page in ("forgot-password", "reset-password"):
+        folder = settings.static_dir / page
+        folder.mkdir(parents=True)
+        (folder / "index.html").write_text(f"<h1>{page}</h1>", encoding="utf-8")
+        public = bare.get(f"/{page}/")
+        assert public.status_code == 200
+        assert page.encode() in public.data
+
+    # Signed-in users are sent back to the dashboard instead of seeing the forms.
+    signed_in = app.test_client()
+    signed_in.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    assert signed_in.post("/api/auth/register", json=_registration_payload()).status_code == 201
+    redirected = signed_in.get("/forgot-password/")
+    assert redirected.status_code == 302
+    assert redirected.headers["Location"] == "/"

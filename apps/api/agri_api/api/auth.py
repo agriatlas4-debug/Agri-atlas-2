@@ -1,12 +1,15 @@
 """Browser authentication and administrator-issued account invitations."""
 from __future__ import annotations
 
+import logging
 from typing import Any
+from urllib.parse import quote
 
 from flask import Blueprint, g, jsonify, request
 
 from ..config import Settings
 from ..context import get_auth, get_settings, get_store
+from ..services import mailer as mail
 from ..services.auth import AUTH_COOKIE, SESSION_TTL, AuthError
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -108,6 +111,60 @@ def logout() -> Any:
     )
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@bp.post("/forgot-password")
+def forgot_password() -> Any:
+    """Email a single-use reset link. The response never reveals whether the account exists."""
+    auth = get_auth()
+    settings: Settings = get_settings()
+    if not mail.email_configured(settings):
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "error": "Password reset email is not configured. Ask your farm administrator to reset your password.",
+                }
+            ),
+            503,
+        )
+
+    throttle_key = f"reset:{request.remote_addr or 'unknown'}"
+    if auth.login_throttle.limited(throttle_key):
+        return jsonify({"ok": False, "error": "Too many reset requests. Try again in 15 minutes."}), 429
+    try:
+        identifier = _body().get("identifier")
+    except AuthError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    auth.login_throttle.failed(throttle_key)
+
+    created = auth.create_password_reset(identifier)
+    if created is not None:
+        base = (settings.dashboard_url or request.host_url).rstrip("/")
+        reset_url = f"{base}/reset-password/?token={quote(created['token'])}"
+        try:
+            mail.send_password_reset(settings, created["account"]["email"], reset_url, int(created["ttl_minutes"]))
+        except mail.MailError:
+            # Delivery failures stay invisible to the caller so the endpoint
+            # cannot be used to probe which addresses have accounts.
+            logging.exception("could not send password reset email")
+    return jsonify(
+        {
+            "ok": True,
+            "message": "If that account has an email on file, a reset link is on its way. Check your inbox and spam folder.",
+        }
+    )
+
+
+@bp.post("/reset-password")
+def reset_password() -> Any:
+    auth = get_auth()
+    try:
+        payload = _body()
+        auth.reset_password(payload.get("token"), payload.get("password"))
+    except AuthError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    return jsonify({"ok": True})
 
 
 @bp.route("/invites", methods=["GET", "POST"])

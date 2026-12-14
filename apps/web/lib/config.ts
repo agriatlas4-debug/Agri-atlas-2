@@ -289,7 +289,6 @@ export const PAGES: NavPage[] = [
   { key: "monitoring", label: "Monitoring", icon: "gauge", href: "/monitoring" },
   { key: "controls", label: "Controls", icon: "sliders", href: "/controls" },
   { key: "health", label: "Camera & plant health", icon: "cam", href: "/health" },
-  { key: "stock", label: "Stock", icon: "box", href: "/stock" },
   { key: "analytics", label: "Analytics", icon: "chart", href: "/analytics" },
   { key: "users", label: "Users", icon: "users", href: "/users" },
   { key: "settings", label: "Settings", icon: "gear", href: "/settings" },

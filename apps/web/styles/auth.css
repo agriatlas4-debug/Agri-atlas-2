@@ -584,6 +584,7 @@
   cursor: pointer;
   font-size: 16px;
   font-weight: 700;
+  text-decoration: none;
   transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
 }
 

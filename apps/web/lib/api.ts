@@ -139,6 +139,12 @@ export const registerAccount = (data: {
 
 export const signOut = () => request<{ ok: boolean }>(API.authLogout, { method: "POST" });
 
+export const forgotPassword = (identifier: string) =>
+  request<{ ok: boolean; message: string }>(API.authForgotPassword, jsonBody({ identifier }));
+
+export const resetPassword = (token: string, password: string) =>
+  request<{ ok: boolean }>(API.authResetPassword, jsonBody({ token, password }));
+
 export const fetchInvites = () => request<AuthInvite[]>(API.authInvites);
 
 export const createInvite = (data: { email: string; role: string }) =>

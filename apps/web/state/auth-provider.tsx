@@ -19,6 +19,8 @@ interface AuthContextValue {
     password: string;
   }) => Promise<void>;
   signOut: () => Promise<void>;
+  forgotPassword: (identifier: string) => Promise<string>;
+  resetPassword: (token: string, password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -94,9 +96,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
+  const forgotPassword = useCallback(async (identifier: string) => {
+    const result = await api.forgotPassword(identifier);
+    return result.message;
+  }, []);
+
+  const resetPassword = useCallback(async (token: string, password: string) => {
+    await api.resetPassword(token, password);
+  }, []);
+
   const value = useMemo(
-    () => ({ ready, user, error, refresh, signIn, register, signOut }),
-    [ready, user, error, refresh, signIn, register, signOut],
+    () => ({ ready, user, error, refresh, signIn, register, signOut, forgotPassword, resetPassword }),
+    [ready, user, error, refresh, signIn, register, signOut, forgotPassword, resetPassword],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

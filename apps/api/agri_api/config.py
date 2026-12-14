@@ -63,6 +63,18 @@ class Settings:
     # local build, "/" redirects here instead of answering 404.
     dashboard_url: str = field(default_factory=lambda: os.environ.get("AGRI_DASHBOARD_URL", "").strip())
 
+    # Password-reset email over SMTP. Leave smtp_host empty to disable
+    # self-service reset; the dashboard then tells users to ask an administrator.
+    smtp_host: str = os.environ.get("AGRI_SMTP_HOST", "").strip()
+    smtp_port: int = int(os.environ.get("AGRI_SMTP_PORT", "587"))
+    smtp_user: str = os.environ.get("AGRI_SMTP_USER", "").strip()
+    smtp_password: str = os.environ.get("AGRI_SMTP_PASSWORD", "")
+    smtp_from: str = os.environ.get("AGRI_SMTP_FROM", "").strip()
+    # starttls (587), ssl (465) or none (local relay)
+    smtp_security: str = os.environ.get("AGRI_SMTP_SECURITY", "starttls").strip().lower() or "starttls"
+    # How long a reset link stays valid.
+    reset_ttl_minutes: int = int(os.environ.get("AGRI_RESET_TTL_MINUTES", "30"))
+
     cors_origins: tuple[str, ...] = field(default_factory=lambda: _csv("AGRI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
     start_workers: bool = field(default_factory=lambda: _flag("AGRI_START_WORKERS", True))
     sensor_backend: str = os.environ.get("AGRI_NPK_BACKEND", "nano").strip().lower()
@@ -85,6 +97,7 @@ class Settings:
             # Manual control is session-authenticated (non-viewer users).
             "manual_control_enabled": True,
             "device_stale_seconds": self.stale_seconds,
+            "password_reset_email": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
         }
 
 

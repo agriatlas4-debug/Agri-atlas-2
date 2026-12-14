@@ -8,7 +8,13 @@ import { StatusScreen } from "@/components/status-screen";
 import { FarmProvider } from "@/state/farm-provider";
 import { AuthProvider, useAuth } from "@/state/auth-provider";
 
-const AUTH_PATHS = new Set(["/sign-in", "/create-account"]);
+const AUTH_PATHS = new Set(["/sign-in", "/create-account", "/forgot-password", "/reset-password"]);
+
+/**
+ * Routes that still build but are not part of the product any more. No nav
+ * entry points at them; visiting one lands on the overview instead.
+ */
+const HIDDEN_PATHS = new Set(["/stock"]);
 
 /** Automatic retries after a failed session check, and the wait between them. */
 const AUTO_RETRIES = 3;
@@ -60,7 +66,8 @@ function RouteContent({ children }: { children: ReactNode }) {
   }, [authRoute, error, ready, router, user]);
 
   useEffect(() => {
-    if (ready && !authRoute && path === "/users" && user?.role !== "Admin") router.replace("/");
+    if (!ready || authRoute || !user) return;
+    if (HIDDEN_PATHS.has(path) || (path === "/users" && user.role !== "Admin")) router.replace("/");
   }, [authRoute, path, ready, router, user]);
 
   // A fresh failure restarts the retry budget.
@@ -137,6 +144,18 @@ function RouteContent({ children }: { children: ReactNode }) {
         state="loading"
         title="Checking your session…"
         description="One moment while we confirm your sign-in."
+      />
+    );
+  }
+
+  // Hidden routes are never rendered: the effect above sends the browser to
+  // the overview, and this keeps the retired page from flashing first.
+  if (HIDDEN_PATHS.has(path)) {
+    return (
+      <StatusScreen
+        state="loading"
+        title="Opening your dashboard…"
+        description="Loading your greenhouse data."
       />
     );
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
   Bell,
@@ -286,13 +286,7 @@ function SignInForm() {
   return (
     <section className="auth-form-panel" aria-labelledby="sign-in-title">
       <div className="auth-form-inner">
-        <div className="auth-form-brand-row">
-          <Brand />
-          <span className="auth-form-motto">
-            <Leaf size={17} strokeWidth={1.7} aria-hidden="true" />
-            Grow smarter, harvest better
-          </span>
-        </div>
+        <BrandRow />
         <header className="auth-heading">
           <h1 id="sign-in-title">Welcome back</h1>
           <p>Sign in to continue monitoring your greenhouse.</p>
@@ -315,16 +309,9 @@ function SignInForm() {
               autoComplete="off"
               required
             />
-            <button
-              className="auth-text-button auth-forgot"
-              type="button"
-              onClick={() => {
-                setNotice("Password reset is not set up yet. Contact your farm administrator.");
-                setNoticeError(false);
-              }}
-            >
+            <Link className="auth-text-button auth-forgot" href="/forgot-password">
               Forgot password?
-            </button>
+            </Link>
           </div>
           <Notice error={noticeError}>{notice}</Notice>
           <button className="auth-primary" type="submit" disabled={busy} aria-busy={busy}>
@@ -398,13 +385,7 @@ function CreateAccountForm() {
   return (
     <section className="auth-form-panel auth-form-panel--create" aria-labelledby="create-account-title">
       <div className="auth-form-inner">
-        <div className="auth-form-brand-row">
-          <Brand />
-          <span className="auth-form-motto">
-            <Leaf size={17} strokeWidth={1.7} aria-hidden="true" />
-            Grow smarter, harvest better
-          </span>
-        </div>
+        <BrandRow />
         <header className="auth-heading auth-heading--create">
           <h1 id="create-account-title">Create your account</h1>
           <p>Join your greenhouse workspace with an invitation from your administrator.</p>
@@ -524,6 +505,200 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             {visual}
           </>
         )}
+      </div>
+    </main>
+  );
+}
+
+function BrandRow() {
+  return (
+    <div className="auth-form-brand-row">
+      <Brand />
+      <span className="auth-form-motto">
+        <Leaf size={17} strokeWidth={1.7} aria-hidden="true" />
+        Grow smarter, harvest better
+      </span>
+    </div>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const { forgotPassword } = useAuth();
+  const [notice, setNotice] = useState("");
+  const [noticeError, setNoticeError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice("");
+    setNoticeError(false);
+    setBusy(true);
+    const formData = new FormData(event.currentTarget);
+    try {
+      setNotice(await forgotPassword(String(formData.get("identifier") ?? "")));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not send the reset link.");
+      setNoticeError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page auth-page--sign-in" id="auth-main">
+      <div className="auth-card">
+        <VisualPanel mode="sign-in" />
+        <section className="auth-form-panel" aria-labelledby="forgot-password-title">
+          <div className="auth-form-inner">
+            <BrandRow />
+            <header className="auth-heading">
+              <h1 id="forgot-password-title">Forgot your password?</h1>
+              <p>Enter the username or email on your account and we will email you a reset link.</p>
+            </header>
+            <form className="auth-form auth-form--sign-in" autoComplete="off" onSubmit={submit}>
+              <TextField
+                id="identifier"
+                label="Username or email"
+                icon="person"
+                placeholder="Enter your username or email"
+                autoComplete="username"
+                required
+              />
+              <Notice error={noticeError}>{notice}</Notice>
+              <button className="auth-primary" type="submit" disabled={busy} aria-busy={busy}>
+                {busy ? "Sending link…" : "Send reset link"} <ArrowRight size={17} aria-hidden="true" />
+              </button>
+            </form>
+            <p className="auth-bottom-link">
+              Remembered your password? <Link href="/sign-in">Sign in</Link>
+            </p>
+            <p className="auth-bottom-link">
+              New to Agri-Atlas? <Link href="/create-account">Create account</Link>
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+export function ResetPasswordPage() {
+  const { resetPassword } = useAuth();
+  const [token, setToken] = useState("");
+  const [checked, setChecked] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [noticeError, setNoticeError] = useState(false);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const confirmRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setToken(params.get("token") ?? "");
+    setChecked(true);
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice("");
+    setNoticeError(false);
+    if (!token) return;
+    if (password !== confirmPassword) {
+      setFormError("Passwords do not match. Check both fields and try again.");
+      confirmRef.current?.focus();
+      return;
+    }
+    setFormError("");
+    setBusy(true);
+    try {
+      await resetPassword(token, password);
+      setDone(true);
+      setNotice("Your password is updated. Sign in with the new one.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not reset your password.");
+      setNoticeError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page auth-page--sign-in" id="auth-main">
+      <div className="auth-card">
+        <VisualPanel mode="sign-in" />
+        <section className="auth-form-panel" aria-labelledby="reset-password-title">
+          <div className="auth-form-inner">
+            <BrandRow />
+            <header className="auth-heading">
+              <h1 id="reset-password-title">Choose a new password</h1>
+              <p>Use at least 12 characters. Saving the new password signs out any other session.</p>
+            </header>
+            {done ? (
+              <div className="auth-form">
+                <Notice>{notice}</Notice>
+                <Link className="auth-primary" href="/sign-in">
+                  Sign in <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              </div>
+            ) : !checked ? null : !token ? (
+              <div className="auth-form">
+                <Notice error>This reset link is missing its token. Request a new email below.</Notice>
+                <Link className="auth-primary" href="/forgot-password">
+                  Request a new link <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              </div>
+            ) : (
+              <form className="auth-form auth-form--sign-in" onSubmit={submit}>
+                <PasswordField
+                  id="reset-new-password"
+                  label="New password"
+                  placeholder="At least 12 characters"
+                  autoComplete="new-password"
+                  required
+                  minLength={12}
+                  value={password}
+                  onChange={(value) => {
+                    setPassword(value);
+                    setFormError("");
+                  }}
+                />
+                <PasswordField
+                  id="reset-confirm-password"
+                  label="Confirm new password"
+                  placeholder="Re-enter your new password"
+                  autoComplete="new-password"
+                  required
+                  minLength={12}
+                  value={confirmPassword}
+                  onChange={(value) => {
+                    setConfirmPassword(value);
+                    setFormError("");
+                  }}
+                  inputRef={confirmRef}
+                  invalid={Boolean(formError)}
+                  describedBy={formError ? "reset-password-error" : undefined}
+                />
+                {formError ? (
+                  <p className="auth-notice is-error" id="reset-password-error" role="alert" aria-live="assertive">
+                    {formError}
+                  </p>
+                ) : null}
+                <Notice error={noticeError}>{notice}</Notice>
+                <button className="auth-primary" type="submit" disabled={busy} aria-busy={busy}>
+                  {busy ? "Saving…" : "Reset password"} <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </form>
+            )}
+            {done ? null : (
+              <p className="auth-bottom-link">
+                Need a new link? <Link href="/forgot-password">Request another</Link>
+              </p>
+            )}
+          </div>
+        </section>
       </div>
     </main>
   );

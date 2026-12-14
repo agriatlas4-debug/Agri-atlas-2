@@ -317,6 +317,8 @@ export const API = {
   authLogin: "/api/auth/login",
   authRegister: "/api/auth/register",
   authLogout: "/api/auth/logout",
+  authForgotPassword: "/api/auth/forgot-password",
+  authResetPassword: "/api/auth/reset-password",
   authInvites: "/api/auth/invites",
 } as const;
 
@@ -326,7 +328,6 @@ export const PAGES = [
   { key: "monitoring", label: "Monitoring", href: "/monitoring" },
   { key: "controls", label: "Controls", href: "/controls" },
   { key: "health", label: "Camera & plant health", href: "/health" },
-  { key: "stock", label: "Stock", href: "/stock" },
   { key: "analytics", label: "Analytics", href: "/analytics" },
   { key: "users", label: "Users", href: "/users" },
   { key: "settings", label: "Settings", href: "/settings" },

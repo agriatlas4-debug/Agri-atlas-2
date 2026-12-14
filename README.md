@@ -83,10 +83,13 @@ already stored, so a replay cannot duplicate rows.
 | `/monitoring` | Every sensor channel against the Kinigi spec, stage by stage |
 | `/controls` | Actuator states, manual overrides, rule set |
 | `/health` | Latest Pi snapshot, AI leaf-photo check and field assessment log |
-| `/stock` | Inventory, minimum levels and low-stock alerts |
 | `/analytics` | History, optimal-band tracking and summary statistics |
 | `/users` | Team members, roles and access state |
 | `/settings` | Farm identity, planting date, theme and data source |
+
+`/stock` is retired: it still builds, but has no nav entry and `route-frame.tsx`
+redirects it to the overview, so there is no way in from the dashboard. The face
+of the app is farming/greenhouse only.
 
 The pages are React components in `apps/web/components/pages/`, one route per
 directory under `apps/web/app/`, and the wire types come from
@@ -118,8 +121,13 @@ Dashboard API routes require a signed-in account. Viewer accounts are
 read-only; only Admin accounts can manage users, invitations and farm reset.
 The Pi continues to use `X-Agri-Device-Token` for ingest and photo results. Manual
 actuator changes use the signed-in dashboard session (no separate control token). Google sign-in
-and self-service password reset are unavailable; they need separate OAuth and
-email-delivery integrations.
+is still unavailable; it needs a separate OAuth integration.
+
+**Forgot password.** With `AGRI_SMTP_HOST` (and `AGRI_SMTP_FROM` or
+`AGRI_SMTP_USER`) set, "Forgot password?" on the sign-in page emails a
+single-use `/reset-password/?token=…` link valid for `AGRI_RESET_TTL_MINUTES`
+(default 30). Saving the new password signs out every existing session for that
+account. Without SMTP the page reports that reset email is not configured.
 
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
 default) plus shadcn/ui primitives in `apps/web/components/ui/`
