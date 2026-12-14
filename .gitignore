@@ -35,3 +35,11 @@ data/captures/
 
 # Pi agent offline buffer (frames the API has not accepted yet)
 data/agent_queue.jsonl
+
+# Legacy pi/server.py runtime state, kept while that entry point still exists
+# (the canonical log is apps/api/data/sensor_log.csv)
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/sensor_log.csv

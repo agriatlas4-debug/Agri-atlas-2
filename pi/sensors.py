@@ -5,6 +5,7 @@ The hardware in the Kinigi prototype is:
   Air temp / RH ........ DHT11 (GPIO4)
   Air quality .......... MQ135 D0 (GPIO27) + A0 (ADS1115 A0)
   CO2 .................. MQ135 estimate
+  Flammable gas / smoke FC-22 (MQ-2 family) AOUT (ADS1115 A1, 1:1 divider)
   Soil probe ........... RS485 probe behind an Arduino Nano + HW-97 (MAX485)
                          bridge on USB serial, AGRI_NPK_BACKEND=nano:
                          9600 8N1, slave 1. The bridge autodetects the map:
@@ -30,7 +31,7 @@ Environment overrides:
   AGRI_NPK_PORT=/dev/serial0  AGRI_NPK_BAUD=9600  AGRI_NPK_ADDRESS=1
   AGRI_RS485_DE_PIN=17
   AGRI_NPK_BACKEND=uart|nano  AGRI_NANO_PORT=/dev/ttyUSB0  AGRI_NANO_BAUD=115200
-  AGRI_MQ135_R0=103.7
+  AGRI_MQ135_R0=103.7  AGRI_FC22_R0=3.0
 """
 import os
 import statistics
@@ -46,6 +47,24 @@ MQ135_RL = 10.0
 MQ135_R0 = float(os.environ.get("AGRI_MQ135_R0", "103.7"))
 MQ135_VCC = 5.0
 MQ135_DIVIDER = 2.0
+
+# FC-22 (MQ-2 family) flammable-gas / smoke sensor on ADS1115 A1. It is NOT an
+# oxygen sensor: it responds to reducing gases (LPG, propane, CH4, CO, H2,
+# alcohol, smoke). The heater needs 24-48 h burn-in before readings settle.
+# AOUT swings to ~5 V, so it goes through the same 1:1 divider as the MQ135.
+#
+# The ppm value is the datasheet CH4 curve, not a calibrated measurement: an
+# MQ-2 cannot resolve single-digit ppm. AGRI_FC22_R0 is the tuning knob: ppm
+# scales as (R0/Rs)^2.7, so a clean-air baseline above the 5 ppm warning means
+# R0 is too large — lower it until fresh air reads a couple of ppm. A default
+# of 3 kOhm puts a typical 30 kOhm clean-air element at ~2 ppm.
+FC22_RL = 10.0
+FC22_R0 = float(os.environ.get("AGRI_FC22_R0", "3.0"))
+FC22_VCC = 5.0
+FC22_DIVIDER = 2.0
+FC22_A = float(os.environ.get("AGRI_FC22_A", "1000.0"))   # ppm at Rs/R0 = 1
+FC22_B = float(os.environ.get("AGRI_FC22_B", "-2.7"))     # CH4 curve slope
+FC22_CHANNEL = 1                                          # ADS1115 A1
 
 # NPK-RS soil probe (JXBS-3001-NPK-RS) behind an HW-97 (MAX485) module on the
 # GPIO UART. RE and DE are jumpered together and driven by one GPIO: HIGH
@@ -406,6 +425,21 @@ def _mq135_ppm():
     return 116.6 * (ratio ** -2.77)
 
 
+def _fc22_ppm():
+    """Approximate CH4-equivalent ppm from the FC-22 datasheet curve, or None."""
+    v = _adc_voltage(FC22_CHANNEL)
+    if v is None:
+        return None
+    v *= FC22_DIVIDER
+    if v <= 0 or v >= FC22_VCC:
+        return None
+    rs = FC22_RL * (FC22_VCC - v) / v
+    ratio = rs / FC22_R0
+    if ratio <= 0:
+        return None
+    return FC22_A * (ratio ** FC22_B)
+
+
 def _mq135_alert():
     dev = _get_hw("mq135_d0", _make_mq135_d0)
     if dev is None:
@@ -504,13 +538,14 @@ def _read_npk():
         return _npk_value
 
 
-# Channels no installed sensor can measure. gas/nh3/o2/soilO2 have no hardware
-# at all. Which soil channels exist depends on the probe: the NPK-RS has no
+# Channels no installed sensor can measure. nh3/o2/soilO2 have no hardware at
+# all. Which soil channels exist depends on the probe: the NPK-RS has no
 # moisture/temperature/EC/pH channel, so the bridge sends an empty field and we
 # report that channel as "no sensor" rather than as a wiring fault.
-NO_SENSOR = ("gas", "nh3", "o2", "soilO2")
+NO_SENSOR = ("nh3", "o2", "soilO2")
 # Channels that should be real when the wiring is complete.
-MEASURED = ("airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec", "n", "p", "k")
+MEASURED = ("airTemp", "rh", "co2", "gas", "soilTemp", "moist", "ph", "ec",
+            "n", "p", "k")
 
 
 def _absent_soil():
@@ -533,6 +568,10 @@ def read_all():
     air_ppm = _mq135_ppm()
     if air_ppm is not None:
         r["co2"] = round(float(air_ppm), 0)
+
+    gas_ppm = _fc22_ppm()
+    if gas_ppm is not None:
+        r["gas"] = round(float(gas_ppm), 1)
 
     npk = _read_npk()
     if npk:
@@ -558,6 +597,7 @@ def read_all():
             or (NPK_BACKEND == "nano" and _nano_link_ok()),
         "dht11_connected": climate is not None,
         "mq135_analog_connected": air_ppm is not None,
+        "fc22_analog_connected": gas_ppm is not None,
     }
     return r
 
