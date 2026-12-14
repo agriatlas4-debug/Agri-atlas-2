@@ -51,7 +51,7 @@
  *     got/rx = bytes received and first byte, so a probe that says nothing
  *     ("silent") is distinguishable from one answering rubbish ("crc").
  *
- *   SOIL,BOOT,map=npk                     map chosen at boot
+ *   SOIL,BOOT,map=npk,baud=9600,slave=1   map/link chosen at boot
  *   SOIL,SCAN,...                         only when A0 is jumpered to GND
  *
  * A channel the fitted probe does not have reads "no sensor", which
@@ -69,9 +69,20 @@
 #define PIN_LED  13
 
 const uint8_t  SLAVE   = 1;      // probe Modbus address
-const uint32_t BAUD    = 115200;   // probe baud
+const uint32_t BAUD    = 9600;   // probe baud - RS485 side, NOT the USB monitor
 const uint16_t SAMPLE  = 1000;   // ms between samples
 const uint16_t TIMEOUT = 300;    // ms to wait for a reply
+
+/* BAUD is the speed of the RS485 pair, set by rs485.begin(BAUD) in setup();
+   Serial.begin(115200) is the USB monitor only. A JXBS probe documents
+   2400/4800/9600, and SoftwareSerial cannot keep up above 19200 on a 16 MHz
+   AVR, so a monitor speed copied into here leaves the probe unable to
+   understand a single frame and every sample reports "silent"/"timeout". */
+#if __cplusplus >= 201103L
+static_assert(BAUD <= 19200,
+              "BAUD is the RS485 probe speed, not the USB monitor speed: "
+              "the JXBS probe uses 2400/4800/9600.");
+#endif
 
 /* Registers 0x00..0x1F are swept at boot only when A0 is jumpered to GND, so
    the probe's map can be inspected on demand without reflashing. A1 to GND
@@ -197,7 +208,11 @@ void setup() {
 
   soilMap = detectSoilMap();
   Serial.print(F("SOIL,BOOT,map="));
-  Serial.println(soilMap == MAP_7IN1 ? F("7in1") : F("npk"));
+  Serial.print(soilMap == MAP_7IN1 ? F("7in1") : F("npk"));
+  Serial.print(F(",baud="));
+  Serial.print(BAUD);
+  Serial.print(F(",slave="));
+  Serial.println(SLAVE);
 }
 
 /* Reads one full sample into v[0..6] using the selected map. For the NPK-RS
@@ -447,7 +462,11 @@ void handleCommand() {
     scanLink();
   } else if (!strcasecmp(cmdBuf, "MAP")) {
     Serial.print(F("SOIL,BOOT,map="));
-    Serial.println(soilMap == MAP_7IN1 ? F("7in1") : F("npk"));
+    Serial.print(soilMap == MAP_7IN1 ? F("7in1") : F("npk"));
+    Serial.print(F(",baud="));
+    Serial.print(BAUD);
+    Serial.print(F(",slave="));
+    Serial.println(SLAVE);
   } else if (!strcasecmp(cmdBuf, "PINS")) {
     printPins();
   } else if (!strcasecmp(cmdBuf, "RESET")) {

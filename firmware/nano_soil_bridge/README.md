@@ -50,10 +50,16 @@ looks like real telemetry (moisture ≤ 100 %, temperature −40..100 °C, EC
 block. Which map was chosen is printed once at boot:
 
 ```
-SOIL,BOOT,map=npk        NPK-RS: 0x001E..0x0020 = N, P, K (mg/kg)
-SOIL,BOOT,map=7in1       TR-RS:  0x0000..0x0006 = moisture, temperature,
-                                 EC, pH, N, P, K (raw registers)
+SOIL,BOOT,map=npk,baud=9600,slave=1        NPK-RS: 0x001E..0x0020 = N, P, K (mg/kg)
+SOIL,BOOT,map=7in1,baud=9600,slave=1       TR-RS:  0x0000..0x0006 = moisture,
+                                           temperature, EC, pH, N, P, K (raw)
 ```
+
+The line also carries the probe baud and slave address the sketch is using, so
+a board that was not actually reflashed is visible at a glance — the classic
+failure is the USB monitor speed (115200) pasted into `BAUD`, which is the
+RS485 pair's speed and must stay at 9600 for a JXBS probe. The sketch now
+refuses to compile `BAUD` above 19200.
 
 The bridge prints engineering units: it applies the 0.1 scalings for moisture,
 temperature and pH itself, so `pi/sensors.py` stores the numbers as they arrive.
@@ -70,7 +76,7 @@ monitor at **115200**. You should see one list block per second, closed by a
 divider:
 
 ```
-SOIL,BOOT,map=npk                    autodetected map, printed once at boot
+SOIL,BOOT,map=npk,baud=9600,slave=1   link in use, printed once at boot
 ----------------------------------------
 SOIL sample
   moisture    : no sensor
