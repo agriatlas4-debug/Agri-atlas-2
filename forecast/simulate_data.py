@@ -1,8 +1,8 @@
 """
 Synthetic Kinigi greenhouse generator (bootstrap data only)
 -----------------------------------------------------------
-Produces 5-minute sensor logs with the SAME columns the Raspberry Pi logger
-writes (pi/server.py -> data/sensor_log.csv), so the forecasting pipeline can be
+Produces 5-minute sensor logs with the SAME columns the API logger writes
+(POST /api/ingest -> data/sensor_log.csv), so the forecasting pipeline can be
 built and tested before real data exists.
 
 The physics are simplified on purpose: highland diurnal climate, solar gain,

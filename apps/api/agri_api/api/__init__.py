@@ -1,0 +1,17 @@
+"""API blueprint registry."""
+from __future__ import annotations
+
+from flask import Flask
+
+from . import actuators, auth, farm, forecast, health, ingest, readings, vision
+
+
+def register_blueprints(app: Flask) -> None:
+    app.register_blueprint(auth.bp)
+    app.register_blueprint(readings.bp)
+    app.register_blueprint(ingest.bp)
+    app.register_blueprint(actuators.bp)
+    app.register_blueprint(forecast.bp)
+    app.register_blueprint(vision.bp)
+    app.register_blueprint(health.bp)
+    app.register_blueprint(farm.bp)

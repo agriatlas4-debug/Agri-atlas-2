@@ -1,0 +1,490 @@
+/* ==========================================================================
+   Components — the pieces that are not shadcn/Tailwind primitives yet.
+
+   Cards, buttons, pills, the segmented control and tables now live in
+   components/ui/*.tsx and their values are Tailwind utilities. What remains
+   here is bespoke: the crop-cycle strip, chart wrapper, camera frame, result
+   panels, the assessment checkboxes and the toast.
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- crop cycle */
+
+.cycle-top {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.cycle-day {
+  font-size: 52px;
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: -.02em;
+}
+
+.cycle-day small {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--on-deep-2);
+  letter-spacing: 0;
+  margin-left: 4px;
+}
+
+.cycle-stage {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.cycle-focus {
+  font-size: 13.5px;
+  color: var(--on-deep-2);
+  max-width: 62ch;
+}
+
+.cycle-meta {
+  margin-left: auto;
+  text-align: right;
+  font-size: 13px;
+  color: var(--on-deep-2);
+}
+
+.track {
+  position: relative;
+  display: flex;
+  height: 46px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .06);
+}
+
+.seg {
+  position: relative;
+  border-right: 2px solid var(--forest);
+  padding: 6px 9px;
+  font-size: 12px;
+  color: var(--on-deep);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.seg b {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seg:last-child {
+  border-right: 0;
+}
+
+.seg.done {
+  background: rgba(183, 238, 101, .18);
+}
+
+.seg.now {
+  background: rgba(183, 238, 101, .32);
+}
+
+.seg.next {
+  background: rgba(255, 255, 255, .05);
+}
+
+.seg .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(183, 238, 101, .3);
+  z-index: 0;
+}
+
+.seg > * {
+  position: relative;
+  z-index: 1;
+}
+
+.marker {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+  background: #ffd257;
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px rgba(255, 210, 87, .25);
+}
+
+.track-wrap {
+  position: relative;
+  padding: 6px 0;
+}
+
+.track-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(234, 244, 236, .55);
+  margin-top: 6px;
+}
+
+/* -------------------------------------------------------------- stat labels */
+
+.tile {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+}
+
+.tile .lbl {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.tile .val {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 2px 0 4px;
+}
+
+/* ---------------------------------------------------------------- lists */
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.row .t {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.row .d {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.aic {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--on-leaf);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.aic.crit {
+  background: var(--crit);
+}
+
+.aic.warn {
+  background: var(--warn);
+}
+
+.aic.info {
+  background: var(--leaf);
+}
+
+/* ---------------------------------------------------------------- forms */
+
+label.f {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.inp {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--r-sm);
+  padding: 8px 10px;
+  font-weight: 500;
+  min-width: 0;
+}
+
+.inp:focus {
+  outline: 2px solid var(--leaf-2);
+  outline-offset: 0;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.check:has(input:checked) {
+  border-color: var(--leaf);
+  background: var(--sprout);
+}
+
+.check input {
+  margin-top: 3px;
+  accent-color: var(--leaf);
+}
+
+/* ---------------------------------------------------------------- camera */
+
+.cam {
+  position: relative;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  aspect-ratio: 16 / 8;
+  background: var(--forest-2);
+}
+
+.cam > svg,
+.cam > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cam-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cam-ts {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* ---------------------------------------------------------------- charts */
+
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+/* ---------------------------------------------------------------- small blocks */
+
+.health {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hbox {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.hbox .t {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.note {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  background: var(--sprout);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 14px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.act {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.act.on {
+  border-color: var(--leaf);
+  background: var(--sprout);
+}
+
+.act .t {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.act .why {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.result {
+  border-radius: var(--r-md);
+  padding: 16px;
+  border: 1px solid var(--line);
+}
+
+.result.good {
+  background: var(--good-bg);
+  border-color: var(--good);
+}
+
+.result.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn);
+}
+
+.result.crit {
+  background: var(--crit-bg);
+  border-color: var(--crit);
+}
+
+.result.info {
+  background: var(--info-bg);
+  border-color: var(--info);
+}
+
+.result h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px;
+  overflow-x: auto;
+  white-space: pre;
+  line-height: 1.5;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  background: var(--forest);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  z-index: 50;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .2);
+}
+
+/* ---------------------------------------------------------------- 404 */
+
+.notfound {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.notfound h1 {
+  font-size: 46px;
+  margin: 0 0 6px;
+}
+
+/* ---------------------------------------------------------------- component media */
+
+@media (max-width: 900px) {
+  .cycle-day {
+    font-size: 42px;
+  }
+
+  .cycle-meta {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .seg span {
+    display: none;
+  }
+
+  .health {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .tile {
+    padding: 12px;
+    gap: 9px;
+  }
+
+  .tile .val {
+    font-size: 22px;
+  }
+
+  .health {
+    grid-template-columns: 1fr;
+  }
+}

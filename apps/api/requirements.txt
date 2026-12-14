@@ -1,0 +1,14 @@
+# Agri-Atlas API runtime (runs off the Pi: it receives frames on /api/ingest).
+# Keep scikit-learn and lightgbm pinned to the versions that produced
+# models/forecast/forecast_bundle.joblib.
+flask>=3.1
+waitress>=3.0
+# Only needed for the dashboard's photo-upload check; the Pi classifies its own
+# camera snapshots and posts the result.
+onnxruntime>=1.17
+scikit-learn==1.8.0
+lightgbm==4.7.0
+pandas>=2.2
+numpy>=1.26
+joblib
+pillow

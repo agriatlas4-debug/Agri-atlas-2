@@ -1,0 +1,91 @@
+/* ==========================================================================
+   Design tokens — one palette for the whole product.
+
+   The values come from the sign-in / create-account screens, which are the
+   brand reference: cream page, forest-green surfaces, lime accent. Every page,
+   card, chart, pill and form control reads from these variables, and
+   app/globals.css maps the same names onto Tailwind (`bg-card`, `text-ink-2`,
+   `border-line`, `bg-leaf`, shadcn's `--background` …).
+
+   Light is the brand look. Dark stays available from Settings → Theme, but it
+   is opt-in: the app no longer flips to dark just because the OS is dark.
+   ========================================================================== */
+
+:root {
+  /* brand greens (auth pages) */
+  --brand: #298b45;
+  --forest: #063b2d;
+  --forest-2: #07533d;
+  --leaf: #07533d;
+  --leaf-2: #3e8b59;
+  --lime: #b7ee65;
+  --on-leaf: #ffffff;
+  --on-deep: #eaf4ec;
+  --on-deep-2: #b7d3c0;
+
+  /* surfaces */
+  --bg: #f0f7e9;
+  --card: #fffefa;
+  --line: #d7e2da;
+  --sprout: #eff8f0;
+
+  /* text */
+  --ink: #13231b;
+  --ink-2: #3c5146;
+  --ink-3: #68786f;
+
+  /* status */
+  --good: #1c5a35;
+  --good-bg: #eff8f0;
+  --warn: #8a6100;
+  --warn-bg: #fbf2d9;
+  --crit: #a42e2a;
+  --crit-bg: #fff3f1;
+  --info: #2a5d8f;
+  --info-bg: #eaf1f8;
+  --soil: #6b4a2a;
+  --soil-bg: #f5ede2;
+
+  --shadow: 0 1px 2px rgba(16, 37, 27, .05), 0 10px 30px rgba(37, 71, 44, .06);
+  --r-lg: 14px;
+  --r-md: 10px;
+  --r-sm: 7px;
+
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Opt-in dark theme (Settings → Theme → dark). */
+:root[data-theme="dark"] {
+  --brand: #6fcf8d;
+  --forest: #041d16;
+  --forest-2: #063b2d;
+  --leaf: #7fd6a8;
+  --leaf-2: #a5e8c4;
+  --lime: #b7ee65;
+  --on-leaf: #04241a;
+  --on-deep: #eaf4ec;
+  --on-deep-2: #b7d3c0;
+
+  --bg: #0a1a14;
+  --card: #10241b;
+  --line: #1e3a2c;
+  --sprout: #14301f;
+
+  --ink: #e8f2ea;
+  --ink-2: #b9c9bf;
+  --ink-3: #8ba295;
+
+  --good: #7fd6a8;
+  --good-bg: #14301f;
+  --warn: #e8b95a;
+  --warn-bg: #33290f;
+  --crit: #ef8b84;
+  --crit-bg: #3a1a17;
+  --info: #8ab4dd;
+  --info-bg: #152739;
+  --soil: #d3ab84;
+  --soil-bg: #2b2117;
+
+  --shadow: none;
+}

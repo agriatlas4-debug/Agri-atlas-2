@@ -1,0 +1,92 @@
+/* ==========================================================================
+   Global stylesheet — Tailwind v4 (theme + utilities only) over the existing
+   Agri-Atlas design system.
+
+   Cascade order is explicit:
+     theme      Tailwind's defaults
+     base       our tokens, resets and element styles
+     components layout, cards, buttons, tables, auth screens
+     utilities  Tailwind utilities, so a utility always wins over a class
+
+   Tailwind's preflight is deliberately NOT imported: this dashboard already
+   has its own reset in base.css, and preflight would re-style headings, lists
+   and tables across all ten pages.
+
+   Every Tailwind colour/radius/shadow below points at the existing CSS
+   variables with `inline`, so utilities follow light/dark automatically and
+   there is exactly one palette in the project.
+   ========================================================================== */
+
+@layer theme, base, components, utilities;
+
+@import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap");
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@import "../styles/tokens.css" layer(base);
+@import "../styles/base.css" layer(base);
+@import "../styles/layout.css" layer(components);
+@import "../styles/components.css" layer(components);
+@import "../styles/auth.css" layer(components);
+
+@source "../components";
+@source "../state";
+@source "../lib";
+
+@theme inline {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Agri-Atlas palette (light + dark resolved by tokens.css) */
+  --color-forest: var(--forest);
+  --color-forest-2: var(--forest-2);
+  --color-leaf: var(--leaf);
+  --color-leaf-2: var(--leaf-2);
+  --color-lime: var(--lime);
+  --color-brand: var(--brand);
+  --color-sprout: var(--sprout);
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-on-leaf: var(--on-leaf);
+  --color-on-deep: var(--on-deep);
+  --color-good: var(--good);
+  --color-good-bg: var(--good-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-crit: var(--crit);
+  --color-crit-bg: var(--crit-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-soil: var(--soil);
+  --color-soil-bg: var(--soil-bg);
+
+  /* shadcn/ui names, aliased onto the same palette */
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--leaf);
+  --color-primary-foreground: var(--on-leaf);
+  --color-secondary: var(--sprout);
+  --color-secondary-foreground: var(--forest);  --color-muted: var(--bg);
+  --color-muted-foreground: var(--ink-3);
+  --color-accent: var(--sprout);
+  --color-accent-foreground: var(--forest);
+  --color-destructive: var(--crit);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--leaf-2);
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-lg);
+
+  --shadow-tile: var(--shadow);
+}

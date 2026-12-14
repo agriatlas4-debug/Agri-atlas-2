@@ -1,0 +1,32 @@
+"""Development/production entry point.
+
+    python apps/api/run.py
+
+Serves the API (and the exported dashboard, when apps/api/static_build exists)
+with waitress. Env vars match the previous Pi server: AGRI_PORT, AGRI_PLANTING,
+AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from agri_api import create_app  # noqa: E402
+
+
+def main() -> None:
+    app = create_app()
+    port = app.extensions["agri_settings"].port
+    try:
+        from waitress import serve
+    except ImportError:
+        app.run(host="0.0.0.0", port=port, threaded=True)
+        return
+    print(f"Agri-Atlas API on http://0.0.0.0:{port}")
+    serve(app, host="0.0.0.0", port=port, threads=16, channel_timeout=900)
+
+
+if __name__ == "__main__":
+    main()

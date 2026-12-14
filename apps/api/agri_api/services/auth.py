@@ -1,0 +1,469 @@
+"""Password authentication, single-use invitations, and revocable browser sessions."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from flask import current_app, g, jsonify, redirect, request
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from ..config import Settings
+from .store import Store
+
+AUTH_COOKIE = "agri_session"
+SESSION_TTL = 12 * 60 * 60
+VALID_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer"}
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+_EMAIL = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,190}\.[^@\s]{2,63}$")
+_USERNAME = re.compile(r"^[a-z0-9._-]{3,24}$")
+_DUMMY_PASSWORD_HASH = generate_password_hash("not-a-real-password", method="scrypt")
+
+
+class AuthError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _stamp(value: datetime | None = None) -> str:
+    return (value or _now()).isoformat(timespec="seconds")
+
+
+def _token_hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _normal_email(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def _valid_email(value: str) -> bool:
+    return bool(_EMAIL.fullmatch(value))
+
+
+def _public_account(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "user_id": int(row["user_id"]),
+        "name": str(row["name"]),
+        "username": str(row["username"]),
+        "email": str(row["email"]),
+        "role": str(row["role"]),
+        "active": bool(row["active"]),
+    }
+
+
+class LoginThrottle:
+    """Small per-process brake against repeated password guesses."""
+
+    def __init__(self, limit: int = 10, window_seconds: int = 900):
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self._attempts: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def limited(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            self._prune(now)
+            return len(self._attempts.get(key, [])) >= self.limit
+
+    def failed(self, key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._prune(now)
+            self._attempts.setdefault(key, []).append(now)
+
+    def succeeded(self, key: str) -> None:
+        with self._lock:
+            self._attempts.pop(key, None)
+
+    def _prune(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        for key in list(self._attempts):
+            recent = [at for at in self._attempts[key] if at > cutoff]
+            if recent:
+                self._attempts[key] = recent
+            else:
+                self._attempts.pop(key, None)
+        while len(self._attempts) > 2048:
+            self._attempts.pop(next(iter(self._attempts)))
+
+
+class AuthService:
+    def __init__(self, store: Store, settings: Settings):
+        self.store = store
+        self.settings = settings
+        self.login_throttle = LoginThrottle()
+
+    @staticmethod
+    def account_query() -> str:
+        return (
+            "SELECT a.id, a.user_id, a.username, a.email, a.password_hash, "
+            "u.name, u.role, u.active "
+            "FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
+        )
+
+    def account(self, account_id: int) -> dict[str, Any] | None:
+        with self.store.connect() as con:
+            row = con.execute(
+                self.account_query() + "WHERE a.id = ?",
+                (account_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {**_public_account(row), "password_hash": str(row["password_hash"])}
+
+    def public_account(self, account_id: int) -> dict[str, Any] | None:
+        account = self.account(account_id)
+        if account is None:
+            return None
+        account.pop("password_hash", None)
+        return account
+
+    def authenticate(self, identifier: object, password: object) -> dict[str, Any] | None:
+        login = str(identifier or "").strip().lower()
+        secret = str(password or "")
+        with self.store.connect() as con:
+            row = con.execute(
+                self.account_query()
+                + "WHERE (lower(a.username) = ? OR lower(a.email) = ?) LIMIT 1",
+                (login, login),
+            ).fetchone()
+        password_hash = str(row["password_hash"]) if row else _DUMMY_PASSWORD_HASH
+        try:
+            valid = check_password_hash(password_hash, secret)
+        except (ValueError, TypeError):
+            valid = False
+        if not row or not valid or not bool(row["active"]):
+            return None
+        with self.store.connect() as con:
+            con.execute(
+                "UPDATE auth_accounts SET last_login_at = ? WHERE id = ?",
+                (_stamp(), int(row["id"])),
+            )
+        return _public_account(row)
+
+    def register(self, payload: dict[str, Any]) -> dict[str, Any]:
+        first = str(payload.get("firstName", "")).strip()
+        last = str(payload.get("lastName", "")).strip()
+        name = " ".join(part for part in (first, last) if part)[:120]
+        username = str(payload.get("username", "")).strip().lower()
+        email = _normal_email(payload.get("email"))
+        password = str(payload.get("password", ""))
+        code = str(payload.get("inviteCode", "")).strip()
+        if not first or not last:
+            raise AuthError("Enter your first and last name.")
+        if not _USERNAME.fullmatch(username):
+            raise AuthError("Username must be 3–24 letters, numbers, dots, underscores or hyphens.")
+        if not _valid_email(email):
+            raise AuthError("Enter a valid email address.")
+        if len(password) < 12 or len(password) > 128:
+            raise AuthError("Password must be between 12 and 128 characters.")
+        if not code or len(code) > 256:
+            raise AuthError("Enter your invite code.")
+
+        code_hash = _token_hash(code)
+        now = _stamp()
+        try:
+            with self.store.connect() as con:
+                con.execute("BEGIN IMMEDIATE")
+                account_count = int(con.execute("SELECT COUNT(*) FROM auth_accounts").fetchone()[0])
+                invite_id: int | None = None
+                if account_count == 0:
+                    bootstrap = self.settings.bootstrap_invite
+                    if not bootstrap:
+                        raise AuthError(
+                            "Registration is not configured. Ask the administrator to set AGRI_BOOTSTRAP_INVITE.",
+                            503,
+                        )
+                    if not hmac.compare_digest(code_hash, _token_hash(bootstrap)):
+                        raise AuthError("Invite code is invalid, expired or already used.", 400)
+                    role = "Admin"
+                else:
+                    invite = con.execute(
+                        "SELECT id, email, role, expires_at, used_at, revoked_at "
+                        "FROM auth_invites WHERE code_hash = ?",
+                        (code_hash,),
+                    ).fetchone()
+                    if (
+                        invite is None
+                        or invite["used_at"] is not None
+                        or invite["revoked_at"] is not None
+                        or str(invite["expires_at"]) <= now
+                        or _normal_email(invite["email"]) != email
+                    ):
+                        raise AuthError("Invite code is invalid, expired or already used.", 400)
+                    invite_id = int(invite["id"])
+                    role = str(invite["role"])
+
+                duplicate = con.execute(
+                    "SELECT 1 FROM auth_accounts "
+                    "WHERE lower(username) = ? OR lower(email) = ? "
+                    "OR lower(username) = ? OR lower(email) = ? LIMIT 1",
+                    (username, username, email, email),
+                ).fetchone()
+                if duplicate:
+                    raise AuthError("That username or email is already in use.", 409)
+
+                profile = con.execute(
+                    "SELECT id FROM users WHERE lower(email) = ? ORDER BY id LIMIT 1",
+                    (email,),
+                ).fetchone()
+                if profile:
+                    user_id = int(profile["id"])
+                    con.execute(
+                        "UPDATE users SET name = ?, role = ?, email = ?, active = 1 WHERE id = ?",
+                        (name, role, email, user_id),
+                    )
+                else:
+                    cursor = con.execute(
+                        "INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, 1)",
+                        (name, role, email),
+                    )
+                    user_id = int(cursor.lastrowid or 0)
+
+                password_hash = generate_password_hash(password, method="scrypt")
+                cursor = con.execute(
+                    "INSERT INTO auth_accounts (user_id, username, email, password_hash, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (user_id, username, email, password_hash, now),
+                )
+                account_id = int(cursor.lastrowid or 0)
+                if invite_id is not None:
+                    updated = con.execute(
+                        "UPDATE auth_invites SET used_at = ? "
+                        "WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+                        (now, invite_id),
+                    )
+                    if updated.rowcount != 1:
+                        raise AuthError("Invite code is invalid, expired or already used.", 400)
+        except sqlite3.IntegrityError as exc:
+            raise AuthError("That username or email is already in use.", 409) from exc
+
+        account = self.public_account(account_id)
+        if account is None:
+            raise AuthError("Account could not be created.", 500)
+        return account
+
+    def create_session(self, account_id: int) -> tuple[str, str, str]:
+        raw_session = secrets.token_urlsafe(32)
+        raw_csrf = secrets.token_urlsafe(32)
+        now = _now()
+        expires = now + timedelta(seconds=SESSION_TTL)
+        with self.store.connect() as con:
+            con.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (_stamp(now),))
+            con.execute(
+                "INSERT INTO auth_sessions (token_hash, account_id, csrf_token, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (_token_hash(raw_session), account_id, raw_csrf, _stamp(now), _stamp(expires)),
+            )
+        return raw_session, raw_csrf, _stamp(expires)
+
+    def resolve_session(self, raw_session: str | None) -> tuple[dict[str, Any] | None, str | None]:
+        if not raw_session:
+            return None, None
+        session_hash = _token_hash(raw_session)
+        with self.store.connect() as con:
+            row = con.execute(
+                "SELECT account_id, csrf_token, expires_at FROM auth_sessions WHERE token_hash = ?",
+                (session_hash,),
+            ).fetchone()
+            if row is None:
+                return None, None
+            if str(row["expires_at"]) <= _stamp():
+                con.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (session_hash,))
+                return None, None
+            account = con.execute(
+                self.account_query() + "WHERE a.id = ?",
+                (int(row["account_id"]),),
+            ).fetchone()
+            if account is None or not bool(account["active"]):
+                con.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (session_hash,))
+                return None, None
+        return _public_account(account), str(row["csrf_token"])
+
+    def csrf_valid(self, csrf_token: str | None, supplied: str | None) -> bool:
+        if not csrf_token or not supplied or len(supplied) > 256:
+            return False
+        return hmac.compare_digest(csrf_token, supplied)
+
+    def revoke_session(self, raw_session: str | None) -> None:
+        if not raw_session:
+            return
+        with self.store.connect() as con:
+            con.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (_token_hash(raw_session),))
+
+    def device_authorized(self) -> bool:
+        token = self.store.configured_ingest_token(self.settings.ingest_token)
+        if token:
+            supplied = request.headers.get("X-Agri-Device-Token", "")
+            return hmac.compare_digest(supplied, token)
+        return (request.remote_addr or "") in LOOPBACK
+
+    def create_invite(self, *, email: object, role: object, created_by: int) -> dict[str, Any]:
+        normalized_email = _normal_email(email)
+        role_name = str(role or "").strip()
+        if not _valid_email(normalized_email):
+            raise AuthError("Enter a valid email address.")
+        if role_name not in VALID_ROLES:
+            raise AuthError("Choose a valid account role.")
+        code = secrets.token_urlsafe(24)
+        now = _now()
+        expires = now + timedelta(days=7)
+        try:
+            with self.store.connect() as con:
+                con.execute("BEGIN IMMEDIATE")
+                account = con.execute(
+                    "SELECT 1 FROM auth_accounts WHERE lower(email) = ? LIMIT 1",
+                    (normalized_email,),
+                ).fetchone()
+                if account:
+                    raise AuthError("An account already uses that email address.", 409)
+                pending = con.execute(
+                    "SELECT 1 FROM auth_invites WHERE lower(email) = ? AND used_at IS NULL "
+                    "AND revoked_at IS NULL AND expires_at > ? LIMIT 1",
+                    (normalized_email, _stamp(now)),
+                ).fetchone()
+                if pending:
+                    raise AuthError("An active invite already exists for that email.", 409)
+                cursor = con.execute(
+                    "INSERT INTO auth_invites (email, role, code_hash, created_by, created_at, expires_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (normalized_email, role_name, _token_hash(code), created_by, _stamp(now), _stamp(expires)),
+                )
+                invite_id = int(cursor.lastrowid or 0)
+        except sqlite3.IntegrityError as exc:
+            raise AuthError("An active invite already exists for that email.", 409) from exc
+        return {
+            "code": code,
+            "invite": {
+                "id": invite_id,
+                "email": normalized_email,
+                "role": role_name,
+                "created_at": _stamp(now),
+                "expires_at": _stamp(expires),
+            },
+        }
+
+    def invites(self) -> list[dict[str, Any]]:
+        with self.store.connect() as con:
+            rows = con.execute(
+                "SELECT id, email, role, created_at, expires_at, used_at, revoked_at "
+                "FROM auth_invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY id DESC",
+                (_stamp(),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke_invite(self, invite_id: int) -> bool:
+        with self.store.connect() as con:
+            cur = con.execute(
+                "UPDATE auth_invites SET revoked_at = ? "
+                "WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+                (_stamp(), invite_id),
+            )
+        return cur.rowcount > 0
+
+    def active_admin_count(self) -> int:
+        with self.store.connect() as con:
+            return int(
+                con.execute(
+                    "SELECT COUNT(*) FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
+                    "WHERE u.active = 1 AND u.role = 'Admin'"
+                ).fetchone()[0]
+            )
+
+    def is_last_admin(self, profile_id: int) -> bool:
+        with self.store.connect() as con:
+            row = con.execute(
+                "SELECT 1 FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
+                "WHERE u.id = ? AND u.active = 1 AND u.role = 'Admin' LIMIT 1",
+                (profile_id,),
+            ).fetchone()
+        return row is not None and self.active_admin_count() <= 1
+
+
+def register_auth_guards(app) -> None:
+    """Protect browser APIs and exported dashboard pages while preserving device auth."""
+    service: AuthService = app.extensions["agri_auth"]
+
+    @app.before_request
+    def _require_auth_for_browser_routes():
+        if request.method == "OPTIONS":
+            return None
+
+        path = request.path.rstrip("/") or "/"
+        if path in {"/api/ingest", "/api/vision/result"}:
+            # Device-token checks stay inside these handlers.
+            return None
+
+        if path.startswith("/api/auth/"):
+            if path in {"/api/auth/session"}:
+                return None
+            if path in {"/api/auth/login", "/api/auth/register"}:
+                if not _origin_allowed(service.settings):
+                    return jsonify({"ok": False, "error": "Request origin is not allowed."}), 403
+                return None
+
+            account, csrf_token = service.resolve_session(request.cookies.get(AUTH_COOKIE))
+            if account is None:
+                return jsonify({"ok": False, "error": "Sign in to continue."}), 401
+            g.auth_user = account
+            if request.method not in {"GET", "HEAD"} and not service.csrf_valid(
+                csrf_token, request.headers.get("X-Agri-CSRF-Token")
+            ):
+                return jsonify({"ok": False, "error": "Your session expired. Refresh and try again."}), 403
+            if (path.startswith("/api/auth/invites") or path.startswith("/api/auth/device-token")) and account["role"] != "Admin":
+                return jsonify({"ok": False, "error": "Administrator access is required."}), 403
+            return None
+
+        if path.startswith("/api/"):
+            account, csrf_token = service.resolve_session(request.cookies.get(AUTH_COOKIE))
+            if account is None:
+                return jsonify({"ok": False, "error": "Sign in to continue."}), 401
+            g.auth_user = account
+            if request.method not in {"GET", "HEAD"}:
+                if not service.csrf_valid(csrf_token, request.headers.get("X-Agri-CSRF-Token")):
+                    return jsonify({"ok": False, "error": "Your session expired. Refresh and try again."}), 403
+                if account["role"] == "Viewer":
+                    return jsonify({"ok": False, "error": "This account has read-only access."}), 403
+            if (path == "/api/users" or path.startswith("/api/users/") or path == "/api/reset") and account["role"] != "Admin":
+                return jsonify({"ok": False, "error": "Administrator access is required."}), 403
+            return None
+
+        if path.startswith("/_next/") or path in {"/favicon.svg", "/greenhouse-auth.jpg", "/robots.txt"}:
+            return None
+
+        if path in {"/sign-in", "/create-account"}:
+            if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
+                return redirect("/")
+            return None
+
+        if path == "/":
+            if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:
+                return redirect("/sign-in/")
+            return None
+
+        if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:
+            return redirect("/sign-in/")
+        return None
+
+
+def _origin_allowed(settings: Settings) -> bool:
+    origin = request.headers.get("Origin", "").rstrip("/")
+    if not origin:
+        return False
+    if origin in {value.rstrip("/") for value in settings.cors_origins}:
+        return True
+    return origin == request.host_url.rstrip("/")

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agri-atlas-api"
+version = "2.0.0"
+description = "Agri-Atlas Flask API: ingest, actuators, forecast, vision and farm records"
+requires-python = ">=3.10"
+dependencies = [
+  "flask>=3.1",
+  "waitress>=3.0",
+]
+
+[project.optional-dependencies]
+ml = [
+  "onnxruntime>=1.17",
+  "scikit-learn==1.8.0",
+  "lightgbm==4.7.0",
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "joblib",
+  "pillow",
+]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["agri_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]

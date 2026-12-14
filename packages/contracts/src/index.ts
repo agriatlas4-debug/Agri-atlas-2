@@ -1,0 +1,336 @@
+/**
+ * @agri/contracts — the wire contract between the Flask API (apps/api) and the
+ * Next.js dashboard (apps/web).
+ *
+ * Keep this file free of runtime dependencies and browser globals: both the
+ * client bundle and plain Node tests import it.
+ */
+
+/* ------------------------------------------------------------------ channels */
+
+/** Every channel the dashboard can display. Matches `pi/sensors.py` MEASURED. */
+export const SENSOR_CHANNELS = [
+  "airTemp",
+  "rh",
+  "co2",
+  "o2",
+  "nh3",
+  "gas",
+  "soilTemp",
+  "moist",
+  "ph",
+  "ec",
+  "soilO2",
+  "n",
+  "p",
+  "k",
+] as const;
+
+export type SensorChannel = (typeof SENSOR_CHANNELS)[number];
+
+/** Channels the fitted probe cannot measure at all (JXBS-3001-NPK-RS). */
+export const NOT_MEASURED_CHANNELS = [
+  "o2",
+  "nh3",
+  "gas",
+  "soilTemp",
+  "moist",
+  "ph",
+  "ec",
+  "soilO2",
+] as const;
+
+/* ----------------------------------------------------------------- actuators */
+
+export const ACTUATOR_KEYS = [
+  "fans",
+  "dehum",
+  "shade",
+  "mist",
+  "irrig",
+  "drain",
+  "rootcool",
+  "acid",
+  "alkali",
+] as const;
+
+export type ActuatorKey = (typeof ACTUATOR_KEYS)[number];
+
+export type ActuatorMode = "auto" | "on" | "off";
+
+export interface ActuatorState {
+  on: boolean;
+  why: string[];
+  mode?: ActuatorMode;
+}
+
+export type Actuators = Record<ActuatorKey, ActuatorState>;
+
+/* ------------------------------------------------------------------ readings */
+
+export interface ReadingsMeta {
+  missing_channels?: string[];
+  not_measured_channels?: string[];
+  soil_probe_connected?: boolean;
+  dht11_connected?: boolean;
+  mq135_analog_connected?: boolean;
+  /** `true` when the last frame is older than the staleness window. */
+  stale?: boolean;
+  /** Device timestamp of the last frame, `null` until the Pi reports. */
+  last_seen?: string | null;
+  device?: string | null;
+}
+
+/** A flat sensor sample. Absent hardware reports `null`, never a guess. */
+export type Readings = Partial<Record<SensorChannel, number | null>> & {
+  airPpm?: number | null;
+  airAlert?: string | null;
+  _meta?: ReadingsMeta;
+};
+
+/** One frame pushed by `GET /api/stream` (SSE, event: readings). */
+export interface LiveFrame {
+  type: "readings";
+  ts: string;
+  server_ts?: string;
+  day: number;
+  stage: number;
+  readings: Readings;
+  actuators: Actuators;
+  device?: DeviceStatus;
+  stale?: boolean;
+}
+
+/* ------------------------------------------------------------- device/ingest */
+
+export interface DeviceStatus {
+  name: string;
+  /** Device timestamp of the last frame received, `null` before the first one. */
+  last_seen: string | null;
+  age_s: number | null;
+  online: boolean;
+  queued: number;
+  stale_after_s: number;
+  rows: number;
+}
+
+/** Body of `POST /api/ingest`, sent by `pi/agent.py`. */
+export interface IngestRequest {
+  device: string;
+  /** Device clock, ISO 8601 or `YYYY-MM-DD HH:MM:SS`. */
+  ts: string;
+  readings: Readings;
+  /** Frames the Pi still has buffered locally. */
+  queued?: number;
+}
+
+/** What the API wants the Pi to do next; rides back on the ingest response. */
+export interface IngestCommands {
+  actuators: Actuators;
+  interval_s: number;
+  vision_request: boolean;
+  planting: string;
+  season: number;
+}
+
+export interface IngestResponse {
+  ok: true;
+  server_time: string;
+  device: string;
+  day: number;
+  stage: number;
+  stored: boolean;
+  duplicate: boolean;
+  commands: IngestCommands;
+}
+
+/* --------------------------------------------------------------- health/ops */
+
+export interface HealthStatus {
+  ok: boolean;
+  version: string;
+  uptime_s: number;
+  planting: string;
+  season: number;
+  day: number;
+  stage: number;
+  database: { path: string; readable: boolean };
+  history_rows: number;
+  sensors: ReadingsMeta & { backend: string };
+  device: DeviceStatus;
+  camera: { available: boolean; detail?: string; last_result?: VisionRecord | null };
+  models: { forecast: boolean; vision: boolean };
+  control: { manual_enabled: boolean };
+}
+
+/* ------------------------------------------------------------------ forecast */
+
+export type Level = "info" | "good" | "warn" | "crit";
+
+export type ForecastTarget = "moist" | "soilTemp" | "airTemp" | "rh";
+
+export type ForecastHorizon = "1h" | "3h";
+
+export interface ForecastPoint {
+  now: number;
+  "1h": number;
+  "3h": number;
+}
+
+export interface ForecastWarning {
+  level: Exclude<Level, "good" | "info">;
+  message: string;
+  action: string;
+}
+
+export interface SensorFault {
+  sensor: string;
+  label: string;
+  reasons: string[];
+  expected: number | null;
+  reading: number | string | null;
+}
+
+export type ForecastResponse =
+  | {
+      ok: true;
+      ts: string;
+      stage: number;
+      forecast: Record<ForecastTarget, ForecastPoint>;
+      warnings: ForecastWarning[];
+      sensor_faults: SensorFault[];
+    }
+  | { ok: false; error: string };
+
+/* -------------------------------------------------------------------- vision */
+
+export interface VisionResponse {
+  label: string;
+  top: string;
+  confidence: number;
+  probs: Record<string, number>;
+  advice: string;
+}
+
+/** A classification the Pi ran and posted to `POST /api/vision/result`. */
+export interface VisionRecord {
+  id?: number;
+  /** Timestamp the API stored it. */
+  t: string;
+  label: string;
+  confidence: number | null;
+  advice: string;
+  probs: Record<string, number>;
+  has_frame?: boolean;
+}
+
+/* -------------------------------------------------------------- farm records */
+
+export interface FarmSettings {
+  farm: string;
+  manager: string;
+  /** ISO date, day 1 of the crop cycle. */
+  planting: string;
+  rootDepth: number;
+  interval: number;
+  theme: "auto" | "light" | "dark";
+}
+
+export interface StockItem {
+  id: number;
+  name: string;
+  cat: string;
+  qty: number;
+  unit: string;
+  min: number;
+}
+
+export interface TeamUser {
+  id: number;
+  name: string;
+  role: string;
+  email: string;
+  active: boolean;
+  has_account?: boolean;
+}
+
+export interface AlertEvent {
+  id: number;
+  /** Epoch milliseconds. */
+  t: number;
+  level: Level;
+  title: string;
+  detail: string;
+  key: string;
+  ack: boolean;
+}
+
+export interface Inspection {
+  id: number;
+  /** Epoch milliseconds. */
+  t: number;
+  level: Level;
+  result: string;
+  signs: string;
+  note: string;
+}
+
+/** One persisted row from `GET /api/history` (SQLite `readings` table). */
+export type HistoryRow = Partial<Record<SensorChannel, number | null>> & {
+  ts: string;
+  greenhouse: number;
+  day: number;
+  stage: number;
+};
+
+export interface HistoryResponse {
+  ok: true;
+  hours: number;
+  since: string;
+  rows: HistoryRow[];
+}
+
+/* ----------------------------------------------------------------- api paths */
+
+export const API = {
+  readings: "/api/readings",
+  stream: "/api/stream",
+  history: "/api/history",
+  actuators: "/api/actuators",
+  forecast: "/api/forecast",
+  vision: "/api/vision",
+  visionResult: "/api/vision/result",
+  visionLatest: "/api/vision/latest",
+  visionFrame: "/api/vision/frame",
+  visionRequest: "/api/vision/request",
+  health: "/api/health",
+  ingest: "/api/ingest",
+  device: "/api/device",
+  settings: "/api/settings",
+  stock: "/api/stock",
+  users: "/api/users",
+  alerts: "/api/alerts",
+  alertsAckAll: "/api/alerts/ack-all",
+  inspections: "/api/inspections",
+  reset: "/api/reset",
+  authSession: "/api/auth/session",
+  authLogin: "/api/auth/login",
+  authRegister: "/api/auth/register",
+  authLogout: "/api/auth/logout",
+  authInvites: "/api/auth/invites",
+} as const;
+
+/** Pages served by the Next.js static export. */
+export const PAGES = [
+  { key: "overview", label: "Overview", href: "/" },
+  { key: "monitoring", label: "Monitoring", href: "/monitoring" },
+  { key: "controls", label: "Controls", href: "/controls" },
+  { key: "health", label: "Camera & plant health", href: "/health" },
+  { key: "stock", label: "Stock", href: "/stock" },
+  { key: "alerts", label: "Alerts", href: "/alerts" },
+  { key: "analytics", label: "Analytics", href: "/analytics" },
+  { key: "users", label: "Users", href: "/users" },
+  { key: "settings", label: "Settings", href: "/settings" },
+] as const;
+
+export type PageKey = (typeof PAGES)[number]["key"];

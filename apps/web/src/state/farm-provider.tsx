@@ -1,0 +1,728 @@
+"use client";
+
+/* ==========================================================================
+   Farm provider — one place that owns live readings, the crop clock, the
+   server-backed farm records and every mutation the dashboard can perform.
+
+   Live data arrives over SSE (`GET /api/stream`) with HTTP polling as the
+   fallback. Both are fed by the API, which receives frames from the Pi on
+   `POST /api/ingest` - the browser never talks to the Pi directly.
+   ========================================================================== */
+
+import {
+  API,
+  type ActuatorKey,
+  type ActuatorMode,
+  type Actuators,
+  type AlertEvent,
+  type DeviceStatus,
+  type FarmSettings,
+  type ForecastResponse,
+  type Inspection,
+  type Level,
+  type LiveFrame,
+  type Readings,
+  type StockItem,
+  type TeamUser,
+  type VisionRecord,
+  type VisionResponse,
+} from "@agri/contracts";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import * as api from "@/lib/api";
+import { PARAMS } from "@/lib/config";
+import { fmt } from "@/lib/format";
+import { emptyActuators, runRules, type RuleHit } from "@/lib/rules";
+import { classify, fmtRange, stageForDay, type Classification, type Level as SpecLevel, type Point } from "@/lib/spec";
+import { dayNow } from "@/lib/time";
+
+const RANK: Record<string, number> = { none: 0, good: 0, warn: 1, crit: 2 };
+const RULE_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"] as const;
+const ALERT_LEVELS: Level[] = ["info", "good", "warn", "crit"];
+
+const DEFAULT_SETTINGS: FarmSettings = {
+  farm: "Kinigi greenhouse A",
+  manager: "Jean Paul",
+  planting: "",
+  rootDepth: 22,
+  interval: 3,
+  theme: "auto",
+};
+
+export interface VisionState extends Partial<VisionResponse> {
+  busy?: boolean;
+  error?: string;
+  source?: string;
+  analyzedAt?: number;
+}
+
+type StatusMap = Record<string, Classification>;
+type LevelMemory = Record<string, SpecLevel | boolean>;
+
+export interface FarmContextValue {
+  ready: boolean;
+  /* records */
+  settings: FarmSettings;
+  stock: StockItem[];
+  users: TeamUser[];
+  alerts: AlertEvent[];
+  inspections: Inspection[];
+  /* live state */
+  readings: Readings;
+  live: StatusMap;
+  history: Record<string, Point[]>;
+  actions: Actuators;
+  hits: RuleHit[];
+  day: number;
+  stage: number;
+  connected: boolean;
+  source: { ok: boolean; msg: string };
+  device: DeviceStatus | null;
+  ai: ForecastResponse | null;
+  vision: VisionState | null;
+  latestVision: VisionRecord | null;
+  photoBusy: boolean;
+  chartKey: string;
+  chartRange: number;
+  /* preferences */
+  setChartKey: (key: string) => void;
+  setChartRange: (hours: number) => void;
+  /* mutations */
+  saveSettings: (patch: Partial<FarmSettings>) => Promise<FarmSettings>;
+  addStock: (item: Pick<StockItem, "name" | "cat" | "qty" | "unit" | "min">) => Promise<void>;
+  adjustStock: (id: number, delta: number) => Promise<void>;
+  removeStock: (id: number) => Promise<void>;
+  addUser: (user: Pick<TeamUser, "name" | "role" | "email">) => Promise<void>;
+  toggleUser: (id: number, active: boolean) => Promise<void>;
+  removeUser: (id: number) => Promise<void>;
+  ackAlert: (id: number) => Promise<void>;
+  ackAll: () => Promise<void>;
+  clearLog: () => Promise<void>;
+  addInspection: (data: { level: Level; result: string; signs: string; note: string }) => Promise<void>;
+  setOverride: (actuator: ActuatorKey, mode: ActuatorMode) => Promise<void>;
+  classifyPhoto: (file: File) => Promise<void>;
+  requestPhotoCheck: () => Promise<void>;
+  resetFarm: () => Promise<void>;
+  resetLive: () => void;
+  readingsSample: () => string;
+  levelLabel: (level: Level) => string;
+}
+
+const FarmContext = createContext<FarmContextValue | null>(null);
+
+export function useFarm(): FarmContextValue {
+  const value = useContext(FarmContext);
+  if (!value) throw new Error("useFarm must be used inside <FarmProvider>");
+  return value;
+}
+
+function normalizeReadings(json: Readings | undefined): Readings {
+  const out: Readings = {};
+  for (const p of PARAMS) {
+    const raw = json?.[p.k];
+    const value = typeof raw === "number" ? raw : raw == null ? Number.NaN : Number.parseFloat(String(raw));
+    out[p.k] = Number.isNaN(value) ? null : value;
+  }
+  out.airPpm = json?.airPpm ?? null;
+  out.airAlert = json?.airAlert ?? null;
+  out._meta = json?._meta;
+  return out;
+}
+
+function sourceMessage(readings: Readings): { ok: boolean; msg: string } {
+  const meta = readings._meta;
+  const who = meta?.device ? String(meta.device) : "Raspberry Pi";
+  if (!meta) return { ok: true, msg: who + " connected" };
+  if (meta.stale) {
+    return {
+      ok: false,
+      msg: meta.last_seen ? `${who} offline · last frame ${meta.last_seen}` : "Waiting for the first frame from the Pi",
+    };
+  }
+  const missing = Array.isArray(meta.missing_channels) ? meta.missing_channels : [];
+  const absent = Array.isArray(meta.not_measured_channels) ? meta.not_measured_channels : [];
+  const brief =
+    missing.length > 6 ? missing.slice(0, 6).join(", ") + ` +${missing.length - 6}` : missing.join(", ");
+  const suffix =
+    (missing.length ? " · no data: " + brief : "") + (absent.length ? ` · no sensor: ${absent.length} channels` : "");
+  return { ok: true, msg: suffix ? who + " connected" + suffix : who + " connected" };
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof api.ApiError) return error.message;
+  if (error instanceof TypeError) return "Can't reach the farm server";
+  return error instanceof Error ? error.message : String(error);
+}
+
+
+
+export function FarmProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState<FarmSettings>(DEFAULT_SETTINGS);
+  const [stock, setStock] = useState<StockItem[]>([]);
+  const [users, setUsers] = useState<TeamUser[]>([]);
+  const [alerts, setAlerts] = useState<AlertEvent[]>([]);
+  const [inspections, setInspections] = useState<Inspection[]>([]);
+
+  const [readings, setReadings] = useState<Readings>({});
+  const [live, setLive] = useState<StatusMap>({});
+  const [history, setHistory] = useState<Record<string, Point[]>>({});
+  const [actions, setActions] = useState<Actuators>(emptyActuators);
+  const [hits, setHits] = useState<RuleHit[]>([]);
+  const [day, setDay] = useState(0);
+  const [stage, setStage] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [source, setSource] = useState({ ok: true, msg: "Connecting…" });
+  const [device, setDevice] = useState<DeviceStatus | null>(null);
+  const [latestVision, setLatestVision] = useState<VisionRecord | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [ai, setAi] = useState<ForecastResponse | null>(null);
+  const [vision, setVision] = useState<VisionState | null>(null);
+  const [chartKey, setChartKey] = useState("airTemp");
+  const [chartRange, setChartRange] = useState(24);
+
+  const settingsRef = useRef(settings);
+  const connectedRef = useRef(connected);
+  const latestRef = useRef<VisionRecord | null>(latestVision);
+  const historyRef = useRef<Record<string, Point[]>>({});
+  const modesRef = useRef<Partial<Record<ActuatorKey, ActuatorMode>>>({});
+  const lastLevelsRef = useRef<LevelMemory>({});
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    connectedRef.current = connected;
+  }, [connected]);
+
+  useEffect(() => {
+    latestRef.current = latestVision;
+  }, [latestVision]);
+
+  useEffect(() => {
+    const modes: Partial<Record<ActuatorKey, ActuatorMode>> = {};
+    for (const [key, state] of Object.entries(actions)) {
+      if (state && ["auto", "on", "off"].includes(state.mode ?? "auto")) {
+        modes[key as ActuatorKey] = (state.mode ?? "auto") as ActuatorMode;
+      }
+    }
+    modesRef.current = modes;
+  }, [actions]);
+
+  useEffect(() => {
+    if (settings.theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.dataset.theme = settings.theme;
+  }, [settings.theme]);
+
+  /* -------------------------------------------------------------- alert log */
+
+  const pushAlert = useCallback(async (level: Level, title: string, detail: string, key: string) => {
+    if (!ALERT_LEVELS.includes(level)) return;
+    try {
+      const result = await api.postAlert({ level, title, detail, key });
+      if (result.alert && !result.deduped) {
+        const created = result.alert;
+        setAlerts((prev) => [created, ...prev].slice(0, 200));
+      }
+    } catch {
+      /* the dashboard keeps working when the log is unavailable */
+    }
+  }, []);
+
+  /* ----------------------------------------------------------------- ingest */
+
+  const ingest = useCallback(
+    (frame: LiveFrame, first = false) => {
+      const normalized = normalizeReadings(frame.readings);
+      const now = Date.now();
+      for (const p of PARAMS) {
+        const lists = historyRef.current;
+        const points = lists[p.k] ?? (lists[p.k] = []);
+        const value = normalized[p.k];
+        if (value == null) continue;
+        const last = points[points.length - 1];
+        if (!last || now - last.t >= 60000 || first) points.push({ t: now, v: value });
+        else last.v = value; // 1-minute resolution
+        const cutoff = now - 24 * 3600e3;
+        while (points.length && (points[0]?.t ?? now) < cutoff) points.shift();
+      }
+
+      const stageId =
+        frame.stage && frame.stage > 0 ? frame.stage : stageForDay(dayNow(settingsRef.current.planting)).id;
+
+      const status: StatusMap = {};
+      for (const p of PARAMS) {
+        const result = classify(p.k, normalized[p.k], stageId, historyRef.current[p.k]);
+        status[p.k] = result;
+        const previous = lastLevelsRef.current[p.k];
+        const previousRank = typeof previous === "string" ? (RANK[previous] ?? 0) : 0;
+        if (result.lvl !== "none" && (RANK[result.lvl] ?? 0) > previousRank) {
+          void pushAlert(
+            result.lvl,
+            p.label + " " + (result.lvl === "crit" ? "critical" : "out of range"),
+            "Current " +
+              fmt(p.k, normalized[p.k]) +
+              " " +
+              p.unit +
+              " (optimal " +
+              fmtRange(p.k, stageId) +
+              "). " +
+              result.why +
+              ".",
+            p.k,
+          );
+        }
+        lastLevelsRef.current[p.k] = result.lvl;
+      }
+
+      const evaluation = runRules(normalized, stageId, modesRef.current);
+      for (const hit of evaluation.hits) {
+        if (!lastLevelsRef.current[hit.id]) {
+          void pushAlert(hit.level, hit.msg, "Automation rule " + hit.id + " fired.", hit.id);
+        }
+      }
+      for (const id of RULE_IDS) {
+        lastLevelsRef.current[id] = evaluation.hits.some((hit) => hit.id === id);
+      }
+
+      const currentDay = frame.day && frame.day > 0 ? frame.day : dayNow(settingsRef.current.planting);
+      setReadings(normalized);
+      setLive(status);
+      setHistory({ ...historyRef.current });
+      setActions(frame.actuators ?? evaluation.actions);
+      setHits(evaluation.hits);
+      setDay(currentDay);
+      setStage(stageId);
+      setSource(sourceMessage(normalized));
+      if (frame.device) setDevice(frame.device);
+    },
+    [pushAlert],
+  );
+
+  /* -------------------------------------------------------------- live feed */
+
+  useEffect(() => {
+    let source: EventSource;
+    try {
+      source = new EventSource(api.apiUrl(API.stream), { withCredentials: true });
+    } catch {
+      setSource({ ok: false, msg: "Live feed unavailable (bad endpoint URL)" });
+      return;
+    }
+
+    const onFrame = (event: MessageEvent<string>) => {
+      try {
+        const frame = JSON.parse(event.data) as LiveFrame;
+        if (frame?.type === "readings") ingest(frame);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+
+    source.addEventListener("readings", onFrame as EventListener);
+    source.onopen = () => {
+      setConnected(true);
+    };
+    source.onerror = () => {
+      setConnected(false);
+      setSource({ ok: false, msg: "Live feed disconnected — retrying (HTTP fallback active)" });
+    };
+
+    return () => {
+      source.removeEventListener("readings", onFrame as EventListener);
+      source.close();
+    };
+  }, [ingest]);
+
+  /* ---------------------------------------------------------- HTTP fallback */
+
+  const poll = useCallback(async () => {
+    const currentSettings = settingsRef.current;
+    try {
+      const [nextReadings, nextActuators, nextDevice] = await Promise.all([
+        api.fetchReadings(),
+        api.fetchActuators().catch(() => null),
+        api.fetchDevice().catch(() => null),
+      ]);
+      if (nextDevice) setDevice(nextDevice);
+      const currentDay = dayNow(currentSettings.planting);
+      ingest({
+        type: "readings",
+        ts: new Date().toISOString(),
+        day: currentDay,
+        stage: stageForDay(currentDay).id,
+        readings: nextReadings,
+        actuators: nextActuators ?? emptyActuators(),
+      });
+    } catch {
+      setSource({ ok: false, msg: "Can't reach the farm server" });
+    }
+  }, [ingest]);
+
+  useEffect(() => {
+    const seconds = Math.max(1, Math.min(300, settings.interval || 3));
+    const timer = setInterval(() => {
+      if (!connectedRef.current) void poll();
+    }, seconds * 1000);
+    return () => clearInterval(timer);
+  }, [settings.interval, poll]);
+
+  /* ------------------------------------------------------------- first load */
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections] = await Promise.allSettled([
+        api.fetchSettings(),
+        api.fetchStock(),
+        api.fetchUsers(),
+        api.fetchAlerts(),
+        api.fetchInspections(),
+      ]);
+      if (cancelled) return;
+      if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
+      if (nextStock.status === "fulfilled") setStock(nextStock.value);
+      if (nextUsers.status === "fulfilled") setUsers(nextUsers.value);
+      if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
+      if (nextInspections.status === "fulfilled") setInspections(nextInspections.value);
+      setReady(true);
+      if (nextSettings.status === "rejected") {
+        setSource({ ok: false, msg: "Can't reach the farm server" });
+      }
+      void poll();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [poll]);
+
+  /* ----------------------------------------------------------- refresh polls */
+
+  useEffect(() => {
+    const refreshAlerts = () => {
+      void api
+        .fetchAlerts()
+        .then((incoming) =>
+          setAlerts((prev) => {
+            const seen = new Set(incoming.map((a) => a.id));
+            return [...incoming, ...prev.filter((a) => !seen.has(a.id))].sort((a, b) => b.t - a.t).slice(0, 200);
+          }),
+        )
+        .catch(() => undefined);
+    };
+    const timer = setInterval(refreshAlerts, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /* ------------------------------------------------------- Pi photo results */
+
+  useEffect(() => {
+    const loadVision = () => {
+      void api
+        .fetchLatestVision()
+        .then(setLatestVision)
+        .catch(() => undefined);
+    };
+    loadVision();
+    const timer = setInterval(loadVision, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /* ---------------------------------------------------------------- forecast */
+
+  const loadAI = useCallback(async () => {
+    try {
+      const result = await api.fetchForecast();
+      setAi(result);
+      if (result.ok) {
+        for (const warning of result.warnings ?? []) {
+          void pushAlert(
+            warning.level,
+            "AI forecast: " + warning.action,
+            warning.message,
+            "ai:" + warning.message.slice(0, 40),
+          );
+        }
+        for (const fault of result.sensor_faults ?? []) {
+          void pushAlert(
+            "warn",
+            fault.sensor === "system" ? "Several sensors changed at once" : fault.label + " sensor may be faulty",
+            fault.sensor === "system"
+              ? String(fault.reading) + ". Check the logger and power."
+              : "Reading " +
+                String(fault.reading) +
+                ", expected about " +
+                String(fault.expected) +
+                ". It " +
+                fault.reasons.join(" and ") +
+                ".",
+            "fault:" + fault.sensor,
+          );
+        }
+      }
+    } catch {
+      setAi({ ok: false, error: "Can't reach the AI service" });
+    }
+  }, [pushAlert]);
+
+  useEffect(() => {
+    void loadAI();
+    const timer = setInterval(loadAI, 60000);
+    return () => clearInterval(timer);
+  }, [loadAI]);
+
+  /* ------------------------------------------------------------ stock alerts */
+
+  useEffect(() => {
+    for (const item of stock) {
+      const key = "stock" + item.id;
+      const low = item.qty < item.min;
+      if (low && !lastLevelsRef.current[key]) {
+        void pushAlert(
+          "warn",
+          "Stock of " + item.name + " is low",
+          "Current quantity: " + item.qty + " " + item.unit + " (minimum " + item.min + " " + item.unit + ").",
+          key,
+        );
+      }
+      lastLevelsRef.current[key] = low;
+    }
+  }, [stock, pushAlert]);
+
+  /* --------------------------------------------------------------- mutations */
+
+  const saveSettings = useCallback(async (patch: Partial<FarmSettings>) => {
+    const next = await api.putSettings(patch);
+    setSettings(next);
+    if (patch.planting) {
+      historyRef.current = {};
+      lastLevelsRef.current = {};
+      setHistory({});
+    }
+    return next;
+  }, []);
+
+  const addStock = useCallback(async (item: Pick<StockItem, "name" | "cat" | "qty" | "unit" | "min">) => {
+    const created = await api.postStock(item);
+    setStock((prev) => [...prev, created]);
+  }, []);
+
+  const adjustStock = useCallback(async (id: number, delta: number) => {
+    const updated = await api.patchStock(id, { delta });
+    setStock((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  }, []);
+
+  const removeStock = useCallback(async (id: number) => {
+    await api.deleteStock(id);
+    setStock((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const addUser = useCallback(async (user: Pick<TeamUser, "name" | "role" | "email">) => {
+    const created = await api.postUser(user);
+    setUsers((prev) => [...prev, created]);
+  }, []);
+
+  const toggleUser = useCallback(async (id: number, active: boolean) => {
+    const updated = await api.patchUser(id, { active });
+    setUsers((prev) => prev.map((user) => (user.id === updated.id ? updated : user)));
+  }, []);
+
+  const removeUser = useCallback(async (id: number) => {
+    await api.deleteUser(id);
+    setUsers((prev) => prev.filter((user) => user.id !== id));
+  }, []);
+
+  const ackAlert = useCallback(async (id: number) => {
+    const updated = await api.ackAlert(id);
+    setAlerts((prev) => prev.map((alert) => (alert.id === updated.id ? updated : alert)));
+  }, []);
+
+  const ackAll = useCallback(async () => {
+    await api.ackAllAlerts();
+    setAlerts((prev) => prev.map((alert) => ({ ...alert, ack: true })));
+  }, []);
+
+  const clearLog = useCallback(async () => {
+    await api.clearAlerts();
+    setAlerts([]);
+  }, []);
+
+  const addInspection = useCallback(
+    async (data: { level: Level; result: string; signs: string; note: string }) => {
+      const created = await api.postInspection(data);
+      setInspections((prev) => [created, ...prev].slice(0, 100));
+      if (data.level === "crit" || data.level === "warn") {
+        void pushAlert(data.level, "Field check: " + data.result, data.note.slice(0, 160), "insp" + created.id);
+      }
+    },
+    [pushAlert],
+  );
+
+  const setOverride = useCallback(async (actuator: ActuatorKey, mode: ActuatorMode) => {
+    const next = await api.setActuatorMode(actuator, mode);
+    setActions(next);
+  }, []);
+
+  const classifyPhoto = useCallback(async (file: File) => {
+    setVision({ busy: true });
+    try {
+      const result = await api.classifyPhoto(file);
+      setVision({ ...result, source: "Uploaded photo", analyzedAt: Date.now() });
+    } catch (error) {
+      setVision({ error: errorMessage(error) });
+    }
+  }, []);
+
+  const requestPhotoCheck = useCallback(async () => {
+    setPhotoBusy(true);
+    const before = latestRef.current?.t;
+    try {
+      await api.requestPhotoCheck();
+      // The Pi answers on its next ingest; poll briefly so the result appears
+      // without the operator refreshing the page.
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+        const next = await api.fetchLatestVision().catch(() => null);
+        if (next && next.t !== before) {
+          setLatestVision(next);
+          break;
+        }
+      }
+    } catch (error) {
+      setVision({ error: errorMessage(error) });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }, []);
+
+  const resetFarm = useCallback(async () => {
+    await api.resetFarm();
+    const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections] = await Promise.all([
+      api.fetchSettings(),
+      api.fetchStock(),
+      api.fetchUsers(),
+      api.fetchAlerts(),
+      api.fetchInspections(),
+    ]);
+    setSettings(nextSettings);
+    setStock(nextStock);
+    setUsers(nextUsers);
+    setAlerts(nextAlerts);
+    setInspections(nextInspections);
+    historyRef.current = {};
+    setHistory({});
+  }, []);
+
+  const resetLive = useCallback(() => {
+    historyRef.current = {};
+    lastLevelsRef.current = {};
+    setHistory({});
+  }, []);
+
+  const readingsSample = useCallback(() => {
+    const sample = Object.fromEntries(
+      PARAMS.map((p) => {
+        const value = readings[p.k];
+        return [p.k, value == null || Number.isNaN(value) ? 0 : Number(fmt(p.k, value))];
+      }),
+    );
+    return JSON.stringify(sample, null, 2);
+  }, [readings]);
+
+  const levelLabel = useCallback(
+    (level: Level) => (level === "good" ? "Optimal" : level === "warn" ? "Warning" : level === "crit" ? "Critical" : "Info"),
+    [],
+  );
+
+  const value = useMemo<FarmContextValue>(
+    () => ({
+      ready,
+      settings,
+      stock,
+      users,
+      alerts,
+      inspections,
+      readings,
+      live,
+      history,
+      actions,
+      hits,
+      day,
+      stage,
+      connected,
+      source,
+      device,
+      ai,
+      vision,
+      latestVision,
+      photoBusy,
+      chartKey,
+      chartRange,
+      setChartKey,
+      setChartRange,
+      saveSettings,
+      addStock,
+      adjustStock,
+      removeStock,
+      addUser,
+      toggleUser,
+      removeUser,
+      ackAlert,
+      ackAll,
+      clearLog,
+      addInspection,
+      setOverride,
+      classifyPhoto,
+      requestPhotoCheck,
+      resetFarm,
+      resetLive,
+      readingsSample,
+      levelLabel,
+    }),
+    [
+      ready,
+      settings,
+      stock,
+      users,
+      alerts,
+      inspections,
+      readings,
+      live,
+      history,
+      actions,
+      hits,
+      day,
+      stage,
+      connected,
+      source,
+      device,
+      ai,
+      vision,
+      latestVision,
+      photoBusy,
+      chartKey,
+      chartRange,
+      saveSettings,
+      addStock,
+      adjustStock,
+      removeStock,
+      addUser,
+      toggleUser,
+      removeUser,
+      ackAlert,
+      ackAll,
+      clearLog,
+      addInspection,
+      setOverride,
+      classifyPhoto,
+      requestPhotoCheck,
+      resetFarm,
+      resetLive,
+      readingsSample,
+      levelLabel,
+    ],
+  );
+
+  return <FarmContext.Provider value={value}>{children}</FarmContext.Provider>;
+}

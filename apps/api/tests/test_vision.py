@@ -1,0 +1,89 @@
+"""Vision endpoints: the Pi posts results, the dashboard reads them."""
+
+import io
+
+
+def test_latest_and_frame_are_empty_before_the_first_check(client):
+    assert client.get("/api/vision/latest").status_code == 404
+    assert client.get("/api/vision/frame").status_code == 204
+
+
+def test_pi_posts_a_result_as_json(client):
+    created = client.post(
+        "/api/vision/result",
+        json={"label": "early_stress", "confidence": 0.82, "advice": "Irrigate", "probs": {"healthy": 0.18}},
+        headers={"X-Agri-Device-Token": "test-ingest"},
+    )
+    assert created.status_code == 200
+    assert created.get_json()["result"]["label"] == "early_stress"
+
+    latest = client.get("/api/vision/latest").get_json()
+    assert latest["label"] == "early_stress"
+    assert latest["confidence"] == 0.82
+    assert latest["probs"] == {"healthy": 0.18}
+    assert latest["has_frame"] is False
+
+
+def test_pi_posts_a_result_with_the_frame(client):
+    created = client.post(
+        "/api/vision/result",
+        data={
+            "label": "healthy",
+            "confidence": "0.91",
+            "advice": "No action",
+            "probs": '{"healthy": 0.91}',
+            "image": (io.BytesIO(b"\xff\xd8leaf\xff\xd9"), "leaf.jpg"),
+        },
+        content_type="multipart/form-data",
+        headers={"X-Agri-Device-Token": "test-ingest"},
+    )
+    assert created.status_code == 200
+    assert created.get_json()["result"]["has_frame"] is True
+
+    frame = client.get("/api/vision/frame")
+    assert frame.status_code == 200
+    assert frame.mimetype == "image/jpeg"
+    assert frame.data == b"\xff\xd8leaf\xff\xd9"
+    assert client.get("/api/vision/latest").get_json()["has_frame"] is True
+
+
+def test_result_requires_a_label(client):
+    response = client.post(
+        "/api/vision/result",
+        json={"confidence": 0.5},
+        headers={"X-Agri-Device-Token": "test-ingest"},
+    )
+    assert response.status_code == 400
+
+
+def test_result_rejects_a_bad_device_token(client):
+    response = client.post(
+        "/api/vision/result",
+        json={"label": "healthy"},
+        headers={"X-Agri-Device-Token": "wrong-token"},
+    )
+    assert response.status_code == 401
+
+
+def test_dashboard_can_request_a_check_from_the_pi(client, ingest):
+    assert client.post("/api/vision/request").get_json()["queued"] is True
+    first = ingest().get_json()["commands"]
+    assert first["vision_request"] is True
+    # The flag is consumed once, so the Pi is not asked again on every frame.
+    assert ingest().get_json()["commands"]["vision_request"] is False
+
+
+def test_uploaded_photo_is_classified_through_the_model_registry(client, runtime, monkeypatch):
+    class FakeClassifier:
+        def predict(self, image):
+            assert image.read() == b"\xff\xd8photo\xff\xd9"
+            return {"label": "healthy", "top": "healthy", "confidence": 0.99, "probs": {}, "advice": ""}
+
+    monkeypatch.setattr(runtime.models, "classifier", lambda: FakeClassifier())
+    response = client.post(
+        "/api/vision",
+        data=b"\xff\xd8photo\xff\xd9",
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["label"] == "healthy"

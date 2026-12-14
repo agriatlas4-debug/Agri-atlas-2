@@ -1,0 +1,26 @@
+{
+  "name": "agri-atlas",
+  "version": "2.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "pnpm --filter @agri/web dev",
+    "dev:api": "python apps/api/run.py",
+    "build": "turbo run build",
+    "build:web": "pnpm --filter @agri/web build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "pnpm --filter @agri/contracts test",
+    "test:api": "python -m pytest apps/api/tests -q",
+    "format": "prettier --write \"apps/web/**/*.{ts,tsx,css,json}\" \"packages/**/*.{ts,json}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "5.9.3"
+  }
+}

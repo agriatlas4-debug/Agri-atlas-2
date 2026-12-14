@@ -2,11 +2,36 @@
 __pycache__/
 *.py[cod]
 .venv/
+venv/
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / monorepo
+node_modules/
+.pnpm-store/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Next.js build output
+apps/web/.next/
+apps/web/out/
+apps/api/static_build/
 
 # Runtime logs / databases
-data/*.db
-data/*.sqlite*
+apps/api/*.log
+apps/api/data/*.db
+apps/api/data/*.db-journal
+apps/api/data/*.db-wal
+apps/api/data/*.db-shm
+apps/api/data/*.sqlite*
 
-# Camera captures
+# Training / capture scratch at the repo root (setup_data.sh, vision/, forecast/, pi capture)
+data/images/
+data/kinigi_images/
+data/sim_*.csv
 data/captures/
+
+# Pi agent offline buffer (frames the API has not accepted yet)
+data/agent_queue.jsonl

@@ -24,18 +24,43 @@
  * force the NPK-RS map if autodetection ever guesses wrong; jumper A0 to GND
  * to sweep the register map and then every baud/address combination at boot.
  *
- * Output, one sample per 1 s:
- *   SOIL,<m>,<t>,<ec>,<ph>,<n>,<p>,<k>    7-in-1 map, raw registers
- *   SOIL,,,,<n>,<p>,<k>                   NPK-RS map, nutrients in mg/kg
- *   SOIL,ERR,<reason>,n=..,p=..,k=..      raw values kept for diagnosis
- *   SOIL,SCAN,fn=0x3 reg=<addr> val=<n>   only when A0 is jumpered to GND
+ * Output: one list block per second, closed by a divider:
  *
- * Empty fields are deliberate: the Pi maps them to null (pi/sensors.py,
- * AGRI_NPK_BACKEND=nano) so the dashboard shows "No data" for a channel this
- * probe does not have, instead of a made-up number.
+ *   ----------------------------------------
+ *   SOIL sample
+ *     moisture    : no sensor
+ *     temperature : no sensor
+ *     ec          : no sensor
+ *     ph          : no sensor
+ *     n           : 36 mg/kg
+ *     p           : 104 mg/kg
+ *     k           : 110 mg/kg
+ *   ----------------------------------------
+ *
+ * When the probe cannot be read the same block carries the reason instead:
+ *
+ *   SOIL error
+ *     reason      : silent
+ *     got         : 1
+ *     rx          : 00
+ *
+ * A "zero" frame is the one failure whose values are real — the probe answered
+ * and every register was 0 — so n/p/k are printed after the reason.
+ *
+ *     reason = timeout | silent | short | address | framing | crc | zero
+ *     got/rx = bytes received and first byte, so a probe that says nothing
+ *     ("silent") is distinguishable from one answering rubbish ("crc").
+ *
+ *   SOIL,BOOT,map=npk                     map chosen at boot
+ *   SOIL,SCAN,...                         only when A0 is jumpered to GND
+ *
+ * A channel the fitted probe does not have reads "no sensor", which
+ * pi/sensors.py turns into null (AGRI_NPK_BACKEND=nano) so the dashboard shows
+ * "No data" instead of a made-up number.
  */
 
 #include <SoftwareSerial.h>
+#include <avr/wdt.h>
 
 #define PIN_RO   8
 #define PIN_DI   9
@@ -44,7 +69,7 @@
 #define PIN_LED  13
 
 const uint8_t  SLAVE   = 1;      // probe Modbus address
-const uint32_t BAUD    = 9600;   // probe baud
+const uint32_t BAUD    = 115200;   // probe baud
 const uint16_t SAMPLE  = 1000;   // ms between samples
 const uint16_t TIMEOUT = 300;    // ms to wait for a reply
 
@@ -69,6 +94,12 @@ uint16_t crc16(const uint8_t *buf, uint8_t len) {
   return crc;
 }
 
+/* Last transfer, kept so the error line can say how much came back and what
+   the first byte was. Without it a probe that is merely unplugged (nothing on
+   the wire) looks the same as one that is answering rubbish. */
+static size_t  lastGot = 0;
+static uint8_t lastRx  = 0;
+
 /* Sends an 8-byte Modbus request, returns the number of bytes read back. */
 size_t xfer(const uint8_t *req, uint8_t *resp, size_t want) {
   while (rs485.available()) rs485.read();
@@ -82,7 +113,9 @@ size_t xfer(const uint8_t *req, uint8_t *resp, size_t want) {
   digitalWrite(PIN_RE, LOW);           // receiver back on (RE is active-low)
 
   rs485.setTimeout(TIMEOUT);
-  return rs485.readBytes(resp, want);
+  lastGot = rs485.readBytes(resp, want);
+  lastRx  = lastGot ? resp[0] : 0;
+  return lastGot;
 }
 
 /* Reads `count` holding registers from `start` into v[].
@@ -99,7 +132,12 @@ bool readBlockFrom(uint8_t slave, uint8_t fn, uint16_t start, uint8_t count,
   uint8_t resp[5 + 2 * 7];
   size_t got = xfer(req, resp, want);
   if (got == 0)  { *err = "timeout"; return false; }
+  /* A single 0x00 is not a frame: it is the receiver-enable transient while
+     RO is still high-Z, i.e. the probe said nothing at all. Reporting it as
+     "short" hid that, because it looked like a truncated reply. */
+  if (got == 1 && resp[0] == 0x00) { *err = "silent"; return false; }
   if (got != want) { *err = "short"; return false; }
+  if (resp[0] != slave) { *err = "address"; return false; }
   if (resp[1] != fn || resp[2] != 2 * count) { *err = "framing"; return false; }
 
   uint16_t wantCrc = crc16(resp, want - 2);
@@ -181,19 +219,90 @@ bool readSample(uint16_t v[7], const char **err) {
   return true;
 }
 
-/* SOIL,<m>,<t>,<ec>,<ph>,<n>,<p>,<k> — empty fields for absent channels.
-   Temperature is a signed 0.1 °C register, so it goes out negated as needed. */
-void printSample(const uint16_t v[7]) {
-  Serial.print(F("SOIL"));
-  for (uint8_t i = 0; i < 7; i++) {
-    Serial.print(',');
-    if (soilMap == MAP_NPK && i < 4) continue;   // no such channel
-    if (soilMap == MAP_7IN1 && i == 1)
-      Serial.print((int16_t)v[1]);               // signed 0.1 °C
-    else
-      Serial.print(v[i]);
-  }
+/* ---- output: one list block per sample, closed by a divider ---------------
+   pi/sensors.py keys on the "SOIL sample" / "SOIL error" headers and the
+   closing divider, then reads "key: value" rows. It still understands the old
+   comma-separated line as well, for a Nano that has not been reflashed. */
+
+void divider() {
+  Serial.println(F("----------------------------------------"));
+}
+
+/* "  <name><pad>: " so the value column lines up and the Pi can split on ':' */
+void prettyLead(const char *name) {
+  Serial.print(F("  "));
+  Serial.print(name);
+  uint8_t n = strlen(name);
+  while (n++ < 12) Serial.print(' ');
+  Serial.print(F(": "));
+}
+
+void prettyStr(const char *name, const char *val) {
+  prettyLead(name);
+  Serial.println(val);
+}
+
+void prettyInt(const char *name, long val, const char *unit) {
+  prettyLead(name);
+  Serial.print(val);
+  if (unit && *unit) { Serial.print(' '); Serial.print(unit); }
   Serial.println();
+}
+
+/* val is a 0.1-scaled register: 218 -> "21.8" */
+void prettyTenths(const char *name, long val, const char *unit) {
+  prettyLead(name);
+  if (val < 0) { Serial.print('-'); val = -val; }
+  Serial.print(val / 10);
+  Serial.print('.');
+  Serial.print(val % 10);
+  if (unit && *unit) { Serial.print(' '); Serial.print(unit); }
+  Serial.println();
+}
+
+void prettyHex(const char *name, uint8_t val) {
+  prettyLead(name);
+  if (val < 0x10) Serial.print('0');
+  Serial.println(val, HEX);
+}
+
+/* A channel the fitted probe does not have reads "no sensor", which is what the
+   Pi turns into null (and the dashboard into "No data"). */
+void prettySample(const uint16_t v[7]) {
+  Serial.println(F("SOIL sample"));
+  if (soilMap == MAP_NPK) {
+    prettyStr("moisture", "no sensor");
+    prettyStr("temperature", "no sensor");
+    prettyStr("ec", "no sensor");
+    prettyStr("ph", "no sensor");
+    prettyInt("n", v[4], "mg/kg");
+    prettyInt("p", v[5], "mg/kg");
+    prettyInt("k", v[6], "mg/kg");
+  } else {
+    prettyTenths("moisture", v[0], "%");
+    prettyTenths("temperature", (int16_t)v[1], "C");
+    prettyInt("ec", v[2], "uS/cm");
+    prettyTenths("ph", v[3], "");
+    prettyInt("n", v[4], "mg/kg");
+    prettyInt("p", v[5], "mg/kg");
+    prettyInt("k", v[6], "mg/kg");
+  }
+  divider();
+}
+
+void prettyError(const char *reason, const uint16_t v[7]) {
+  Serial.println(F("SOIL error"));
+  prettyStr("reason", reason);
+  prettyInt("got", lastGot, "");
+  prettyHex("rx", lastRx);
+  if (!strcmp(reason, "zero")) {
+    /* The frame was valid and every value was 0: print the nutrients so it is
+       obvious the probe answered, instead of looking like a dead link. */
+    prettyInt("n", v[4], "mg/kg");
+    prettyInt("p", v[5], "mg/kg");
+    prettyInt("k", v[6], "mg/kg");
+  }
+  divider();
 }
 
 /* Sweeps a register range with both read function codes and prints every
@@ -210,14 +319,18 @@ void scanRange(uint16_t aStart, uint16_t aEnd, uint8_t *hits) {
 
       uint8_t resp[7];
       size_t got = xfer(req, resp, 7);
-      uint16_t want = crc16(resp, 5);
-      uint16_t have = (uint16_t)resp[5] | ((uint16_t)resp[6] << 8);
-      if (got == 7 && resp[0] == SLAVE && resp[1] == fns[f] && want == have) {
-        uint16_t val = ((uint16_t)resp[3] << 8) | resp[4];
-        Serial.print(F("SOIL,SCAN,fn=0x")); Serial.print(fns[f], HEX);
-        Serial.print(F(" reg="));           Serial.print(a);
-        Serial.print(F(" val="));           Serial.println(val);
-        (*hits)++;
+      /* Check the length before touching resp[5..6]: the CRC check used to run
+         on a buffer readBytes had not filled, i.e. on stale stack. */
+      if (got == 7 && resp[0] == SLAVE && resp[1] == fns[f]) {
+        uint16_t want = crc16(resp, 5);
+        uint16_t have = (uint16_t)resp[5] | ((uint16_t)resp[6] << 8);
+        if (want == have) {
+          uint16_t val = ((uint16_t)resp[3] << 8) | resp[4];
+          Serial.print(F("SOIL,SCAN,fn=0x")); Serial.print(fns[f], HEX);
+          Serial.print(F(" reg="));           Serial.print(a);
+          Serial.print(F(" val="));           Serial.println(val);
+          (*hits)++;
+        }
       }
       delay(60);
     }
@@ -243,6 +356,10 @@ void scanRegisters() {
 void scanLink() {
   const uint32_t bauds[] = { 4800, 9600, 19200, 38400 };
   const uint8_t  nbauds = sizeof(bauds) / sizeof(bauds[0]);
+  /* 247 is a common factory address and sits outside 1..3, so a probe set to
+     it would never have been found by the old sweep. */
+  const uint8_t  slaves[]  = { 1, 2, 3, 247 };
+  const uint8_t  nslaves   = sizeof(slaves) / sizeof(slaves[0]);
   const char *err = "";
   uint8_t hits = 0;
 
@@ -253,7 +370,8 @@ void scanLink() {
     rs485.begin(bauds[b]);
     delay(20);
 
-    for (uint8_t slave = 1; slave <= 3; slave++) {
+    for (uint8_t s = 0; s < nslaves; s++) {
+      const uint8_t slave = slaves[s];
       for (uint8_t f = 0; f < 2; f++) {
         const uint8_t fn = f ? 0x04 : 0x03;
         uint16_t v[7] = { 0, 0, 0, 0, 0, 0, 0 };
@@ -296,10 +414,32 @@ void scanLink() {
 
 
 /* Hands-free diagnostics: send "SCAN" (or "LINK") over USB at 115200 and the
-   bridge runs both sweeps and prints them — no jumper needed. Anything else,
-   or nothing at all, is ignored, so the Pi can keep the port open. */
+   bridge runs both sweeps and prints them — no jumper needed. "MAP" prints the
+   detected map, "RESET" restarts the sketch (re-reads the A0/A1 jumpers).
+   Anything else, or nothing at all, is ignored, so the Pi can keep the port
+   open. */
 char cmdBuf[12];
 uint8_t cmdLen = 0;
+
+/* Reports what the Nano itself sees on the control pins. It cannot tell whether
+   the wire reaches the HW-97, but it does catch a pin driven to the wrong
+   level, a receiver left off, a bus stuck in break, and the A0/A1 jumpers. */
+void printPins() {
+  Serial.println(F("SOIL pins"));
+  prettyStr("D6 RE", digitalRead(PIN_RE)
+                      ? "HIGH - receiver OFF (should be LOW at rest)"
+                      : "LOW - receiver on");
+  prettyStr("D7 DE", digitalRead(PIN_DE)
+                      ? "HIGH - driver ON"
+                      : "LOW - driver off (correct at rest)");
+  prettyStr("D8 RO", digitalRead(PIN_RO)
+                      ? "HIGH - bus idle in mark (correct)"
+                      : "LOW - bus in break: A/B inverted or RO shorted");
+  prettyStr("A0 scan", digitalRead(PIN_SCAN) ? "not jumpered" : "jumpered to GND");
+  prettyStr("A1 npk", digitalRead(PIN_NPK) ? "not jumpered" : "jumpered to GND");
+  prettyStr("map", soilMap == MAP_7IN1 ? "7in1" : "npk");
+  divider();
+}
 
 void handleCommand() {
   if (!strcasecmp(cmdBuf, "SCAN") || !strcasecmp(cmdBuf, "LINK")) {
@@ -308,6 +448,15 @@ void handleCommand() {
   } else if (!strcasecmp(cmdBuf, "MAP")) {
     Serial.print(F("SOIL,BOOT,map="));
     Serial.println(soilMap == MAP_7IN1 ? F("7in1") : F("npk"));
+  } else if (!strcasecmp(cmdBuf, "PINS")) {
+    printPins();
+  } else if (!strcasecmp(cmdBuf, "RESET")) {
+    /* Restart the sketch from the serial monitor: re-reads the A0/A1 jumpers
+       and re-runs the map autodetect. The watchdog does the reboot ~15 ms
+       later, so nothing else here runs. */
+    Serial.flush();
+    wdt_enable(WDTO_15MS);
+    while (true) {}
   }
 }
 
@@ -333,14 +482,10 @@ void loop() {
 
   if (readSample(v, &err)) {
     digitalWrite(PIN_LED, HIGH);
-    printSample(v);
+    prettySample(v);
     digitalWrite(PIN_LED, LOW);
   } else {
-    Serial.print(F("SOIL,ERR,"));
-    Serial.print(err);
-    Serial.print(F(",n=")); Serial.print(v[4]);
-    Serial.print(F(",p=")); Serial.print(v[5]);
-    Serial.print(F(",k=")); Serial.println(v[6]);
+    prettyError(err, v);
   }
 
   delay(SAMPLE);

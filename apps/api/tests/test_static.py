@@ -1,0 +1,62 @@
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def static_site(app) -> Path:
+    root: Path = app.extensions["agri_settings"].static_dir
+    (root / "_next" / "static").mkdir(parents=True)
+    (root / "_next" / "static" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (root / "index.html").write_text("<h1>overview</h1>", encoding="utf-8")
+    (root / "monitoring").mkdir()
+    (root / "monitoring" / "index.html").write_text("<h1>monitoring</h1>", encoding="utf-8")
+    (root / "404.html").write_text("<h1>missing</h1>", encoding="utf-8")
+    return root
+
+
+def test_index_is_served(client, static_site):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"overview" in response.data
+    assert response.headers["Cache-Control"] == "no-cache"
+
+
+def test_clean_url_serves_the_exported_directory_index(client, static_site):
+    response = client.get("/monitoring")
+    assert response.status_code == 200
+    assert b"monitoring" in response.data
+
+
+def test_trailing_slash_form_also_works(client, static_site):
+    assert client.get("/monitoring/").status_code == 200
+
+
+def test_next_assets_are_immutable(client, static_site):
+    response = client.get("/_next/static/app.js")
+    assert response.status_code == 200
+    assert "immutable" in response.headers["Cache-Control"]
+
+
+def test_unknown_page_returns_404_page(client, static_site):
+    response = client.get("/nope")
+    assert response.status_code == 404
+    assert b"missing" in response.data
+
+
+def test_legacy_html_links_redirect(client):
+    assert client.get("/agri-atlas.html").status_code == 302
+    assert client.get("/index.html").headers["Location"] == "/"
+    assert client.get("/controls.html").headers["Location"] == "/controls"
+
+
+def test_api_paths_never_fall_through_to_the_spa(client, static_site):
+    response = client.get("/api/nope")
+    assert response.status_code == 404
+    assert response.is_json
+
+
+def test_build_hint_when_export_is_missing(client):
+    response = client.get("/")
+    assert response.status_code == 503
+    assert "pnpm build:web" in response.get_json()["error"]

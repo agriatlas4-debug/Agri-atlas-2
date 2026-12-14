@@ -1,11 +1,10 @@
-# Raspberry Pi 4/5 (64-bit Raspberry Pi OS). No PyTorch needed.
+# Raspberry Pi 4/5 edge agent (64-bit Raspberry Pi OS). No PyTorch, no LightGBM:
+# the forecaster runs on the API server, only the ONNX classifier runs here.
 onnxruntime>=1.17
-scikit-learn==1.8.0     # must match the version that trained forecast_bundle.joblib
-lightgbm==4.7.0
-pandas>=2.2
 numpy>=1.26
-joblib
 pillow
 pyserial>=3.5
-# hardware (install what you use)
-# gpiozero picamera2 adafruit-circuitpython-dht adafruit-circuitpython-ads1x15
+picamera2
+gpiozero
+adafruit-circuitpython-dht
+adafruit-circuitpython-ads1x15

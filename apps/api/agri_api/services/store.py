@@ -1,0 +1,603 @@
+"""SQLite persistence: sensor history plus the farm records that used to live
+in the browser's localStorage (settings, stock, users, alerts, inspections).
+
+The database is the single source of truth for every dashboard client. Each
+call opens its own short-lived connection, so the logger thread and request
+threads never share a handle.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import secrets
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+LEVELS = {"info", "good", "warn", "crit"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS readings (
+    ts TEXT, greenhouse REAL, day REAL, stage REAL,
+    airTemp REAL, rh REAL, co2 REAL, o2 REAL, nh3 REAL, gas REAL,
+    soilTemp REAL, moist REAL, ph REAL, ec REAL, soilO2 REAL, n REAL, p REAL, k REAL,
+    fans REAL, dehum REAL, shade REAL, mist REAL, irrig REAL, drain REAL,
+    rootcool REAL, acid REAL, alkali REAL
+);
+CREATE INDEX IF NOT EXISTS readings_ts ON readings (ts);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_config (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stock_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    cat TEXT NOT NULL DEFAULT 'Other',
+    qty REAL NOT NULL DEFAULT 0,
+    unit TEXT NOT NULL DEFAULT 'unit',
+    min REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'Viewer',
+    email TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS auth_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL UNIQUE,
+    username TEXT NOT NULL,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS auth_accounts_username_ci ON auth_accounts (lower(username));
+CREATE UNIQUE INDEX IF NOT EXISTS auth_accounts_email_ci ON auth_accounts (lower(email));
+
+CREATE TABLE IF NOT EXISTS auth_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL,
+    code_hash TEXT NOT NULL UNIQUE,
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS auth_invites_pending ON auth_invites (used_at, revoked_at, expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    csrf_token TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auth_sessions_account ON auth_sessions (account_id);
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t INTEGER NOT NULL,
+    level TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    key TEXT NOT NULL DEFAULT '',
+    ack INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS alerts_t ON alerts (t DESC);
+
+CREATE TABLE IF NOT EXISTS inspections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t INTEGER NOT NULL,
+    level TEXT NOT NULL,
+    result TEXT NOT NULL,
+    signs TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS actuator_overrides (
+    actuator TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vision_frames (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    confidence REAL,
+    advice TEXT NOT NULL DEFAULT '',
+    probs TEXT NOT NULL DEFAULT '{}',
+    jpeg BLOB
+);
+"""
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "farm": "Kinigi greenhouse A",
+    "manager": "Jean Paul",
+    "rootDepth": 22,
+    "interval": 3,
+    "theme": "auto",
+}
+
+DEFAULT_STOCK = [
+    ("Kinigi seed tubers", "Seed", 420, "kg", 100),
+    ("NPK 17-17-17", "Fertiliser", 85, "kg", 50),
+    ("DAP (18-46-0)", "Fertiliser", 40, "kg", 25),
+    ("Muriate of potash (KCl)", "Fertiliser", 30, "kg", 40),
+    ("Mancozeb fungicide", "Crop protection", 6, "kg", 4),
+    ("Pesticide (cypermethrin)", "Crop protection", 5, "L", 10),
+    ("Elemental sulphur (acidifier)", "pH correction", 18, "kg", 10),
+    ("Agricultural lime (alkaliniser)", "pH correction", 50, "kg", 20),
+]
+
+DEFAULT_USERS = [
+    ("Jean Paul", "Admin", "jeanpaul@agri-atlas.rw"),
+    ("Aline Uwase", "Agronomist", "aline@agri-atlas.rw"),
+    ("Eric Habimana", "Field operator", "eric@agri-atlas.rw"),
+]
+
+
+def _now_ms() -> int:
+    return int(dt.datetime.now().timestamp() * 1000)
+
+
+class Store:
+    def __init__(self, path: Path, planting: dt.date):
+        self.path = Path(path)
+        self.planting = planting
+
+    # ------------------------------------------------------------------ plumbing
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(self.path, timeout=10)
+        con.row_factory = sqlite3.Row
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA busy_timeout=5000")
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    def migrate(self) -> None:
+        with self.connect() as con:
+            con.executescript(SCHEMA)
+
+    def seed(self) -> None:
+        """Insert defaults only when a table is empty; never overwrite edits."""
+        with self.connect() as con:
+            for key, value in {**DEFAULT_SETTINGS, "planting": self.planting.isoformat()}.items():
+                con.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value)))
+            if con.execute("SELECT COUNT(*) FROM stock_items").fetchone()[0] == 0:
+                con.executemany(
+                    "INSERT INTO stock_items (name, cat, qty, unit, min) VALUES (?, ?, ?, ?, ?)", DEFAULT_STOCK
+                )
+            if con.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+                con.executemany("INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, 1)", DEFAULT_USERS)
+
+    # ------------------------------------------------------------------ history
+
+    def insert_reading(self, row: dict[str, Any], fields: list[str]) -> None:
+        cols = [c for c in fields if c in row]
+        with self.connect() as con:
+            con.execute(
+                f"INSERT INTO readings ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                tuple(row.get(c) for c in cols),
+            )
+
+    def recent_readings(self, season: int, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            rows = con.execute(
+                "SELECT * FROM readings WHERE greenhouse = ? ORDER BY ts DESC LIMIT ?", (season, limit)
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    def readings_since(self, season: int, since: str, limit: int = 5000) -> list[dict[str, Any]]:
+        """Rows logged at or after `since` (format YYYY-MM-DD HH:MM:SS), oldest first."""
+        with self.connect() as con:
+            rows = con.execute(
+                "SELECT * FROM readings WHERE greenhouse = ? AND ts >= ? ORDER BY ts LIMIT ?",
+                (season, since, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def reading_count(self) -> int:
+        with self.connect() as con:
+            return int(con.execute("SELECT COUNT(*) FROM readings").fetchone()[0])
+
+    def reading_ts_exists(self, season: int, ts: str) -> bool:
+        """True when this device timestamp is already stored.
+
+        Ingest uses it to stay idempotent: the agent replays buffered frames
+        oldest-first, so a frame can arrive after a newer one and a
+        "newest row" comparison would happily duplicate it.
+        """
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT 1 FROM readings WHERE greenhouse = ? AND ts = ? LIMIT 1", (season, ts)
+            ).fetchone()
+        return row is not None
+
+    # ------------------------------------------------------------------ vision
+
+    def insert_vision(self, record: dict[str, Any], jpeg: bytes | None) -> None:
+        with self.connect() as con:
+            con.execute(
+                "INSERT INTO vision_frames (t, label, confidence, advice, probs, jpeg) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    record.get("t") or dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    str(record.get("label") or "")[:120],
+                    record.get("confidence"),
+                    str(record.get("advice") or "")[:2000],
+                    json.dumps(record.get("probs") or {}),
+                    jpeg,
+                ),
+            )
+
+    def latest_vision(self) -> dict[str, Any] | None:
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT id, t, label, confidence, advice, probs, jpeg IS NOT NULL AS has_frame "
+                "FROM vision_frames ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        try:
+            data["probs"] = json.loads(data.get("probs") or "{}")
+        except ValueError:
+            data["probs"] = {}
+        data["has_frame"] = bool(data.get("has_frame"))
+        return data
+
+    def latest_vision_frame(self) -> bytes | None:
+        with self.connect() as con:
+            row = con.execute("SELECT jpeg FROM vision_frames WHERE jpeg IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+        return bytes(row["jpeg"]) if row and row["jpeg"] is not None else None
+
+    # ----------------------------------------------------------------- settings
+
+    def settings(self) -> dict[str, Any]:
+        with self.connect() as con:
+            rows = con.execute("SELECT key, value FROM settings").fetchall()
+        out: dict[str, Any] = {r["key"]: json.loads(r["value"]) for r in rows}
+        return {
+            "farm": str(out.get("farm", DEFAULT_SETTINGS["farm"])),
+            "manager": str(out.get("manager", DEFAULT_SETTINGS["manager"])),
+            "planting": str(out.get("planting", self.planting.isoformat())),
+            "rootDepth": float(out.get("rootDepth", 22)),
+            "interval": int(out.get("interval", 3)),
+            "theme": out.get("theme") if out.get("theme") in {"auto", "light", "dark"} else "auto",
+        }
+
+    def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        allowed = {"farm", "manager", "planting", "rootDepth", "interval", "theme"}
+        values: dict[str, Any] = {}
+        for key, value in patch.items():
+            if key not in allowed:
+                continue
+            if key == "farm" or key == "manager":
+                values[key] = str(value)[:120]
+            elif key == "planting":
+                dt.date.fromisoformat(str(value))  # raises ValueError on bad input
+                values[key] = str(value)
+            elif key == "rootDepth":
+                float(value)
+                values[key] = max(0, min(80, float(value)))
+            elif key == "interval":
+                values[key] = max(1, min(300, int(value)))
+            elif key == "theme" and value in {"auto", "light", "dark"}:
+                values[key] = value
+        if values:
+            with self.connect() as con:
+                con.executemany(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [(k, json.dumps(v)) for k, v in values.items()],
+                )
+        return self.settings()
+
+    # ------------------------------------------------------------- app config
+
+    def config_value(self, key: str) -> str | None:
+        with self.connect() as con:
+            row = con.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
+        if row is None:
+            return None
+        return str(row["value"])
+
+    def set_config_value(self, key: str, value: str | None) -> None:
+        with self.connect() as con:
+            if value is None or value == "":
+                con.execute("DELETE FROM app_config WHERE key = ?", (key,))
+            else:
+                con.execute(
+                    "INSERT INTO app_config (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
+
+    def configured_ingest_token(self, env_fallback: str = "") -> str:
+        """DB-configured device token wins; env is a fallback/migration path."""
+        stored = self.config_value("ingest_token")
+        if stored:
+            return stored
+        return (env_fallback or "").strip()
+
+    def ingest_token_status(self, env_fallback: str = "") -> dict[str, Any]:
+        stored = self.config_value("ingest_token")
+        if stored:
+            return {"configured": True, "source": "database"}
+        if (env_fallback or "").strip():
+            return {"configured": True, "source": "env"}
+        return {"configured": False, "source": "none"}
+
+    def rotate_ingest_token(self) -> str:
+        token = secrets.token_urlsafe(32)
+        self.set_config_value("ingest_token", token)
+        return token
+
+    def clear_ingest_token(self) -> None:
+        self.set_config_value("ingest_token", None)
+
+    # -------------------------------------------------------------------- stock
+
+    def stock(self) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            rows = con.execute("SELECT * FROM stock_items ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
+
+    def add_stock(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = str(data.get("name", "")).strip()
+        if not name:
+            raise ValueError("Stock item needs a name")
+        with self.connect() as con:
+            cur = con.execute(
+                "INSERT INTO stock_items (name, cat, qty, unit, min) VALUES (?, ?, ?, ?, ?)",
+                (
+                    name[:120],
+                    str(data.get("cat", "Other"))[:60] or "Other",
+                    max(0, float(data.get("qty", 0) or 0)),
+                    str(data.get("unit", "unit"))[:12] or "unit",
+                    max(0, float(data.get("min", 0) or 0)),
+                ),
+            )
+            item_id = int(cur.lastrowid or 0)
+        return self.stock_item(item_id)
+
+    def stock_item(self, item_id: int) -> dict[str, Any]:
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM stock_items WHERE id = ?", (item_id,)).fetchone()
+        if row is None:
+            raise KeyError(item_id)
+        return dict(row)
+
+    def update_stock(self, item_id: int, patch: dict[str, Any]) -> dict[str, Any]:
+        item = self.stock_item(item_id)
+        qty = float(item["qty"])
+        if "delta" in patch:
+            qty = qty + float(patch["delta"])
+        if "qty" in patch:
+            qty = float(patch["qty"])
+        qty = max(0, round(qty, 2))
+        with self.connect() as con:
+            con.execute(
+                "UPDATE stock_items SET name = ?, cat = ?, qty = ?, unit = ?, min = ? WHERE id = ?",
+                (
+                    str(patch.get("name", item["name"])).strip()[:120] or item["name"],
+                    str(patch.get("cat", item["cat"]))[:60] or item["cat"],
+                    qty,
+                    str(patch.get("unit", item["unit"]))[:12] or item["unit"],
+                    max(0, float(patch.get("min", item["min"]))),
+                    item_id,
+                ),
+            )
+        return self.stock_item(item_id)
+
+    def delete_stock(self, item_id: int) -> bool:
+        with self.connect() as con:
+            cur = con.execute("DELETE FROM stock_items WHERE id = ?", (item_id,))
+        return cur.rowcount > 0
+
+    # -------------------------------------------------------------------- users
+
+    def users(self) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            rows = con.execute(
+                "SELECT u.*, EXISTS(SELECT 1 FROM auth_accounts AS a WHERE a.user_id = u.id) AS has_account "
+                "FROM users AS u ORDER BY u.id"
+            ).fetchall()
+        return [
+            {**dict(row), "active": bool(row["active"]), "has_account": bool(row["has_account"])}
+            for row in rows
+        ]
+
+    def add_user(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = str(data.get("name", "")).strip()
+        if not name:
+            raise ValueError("User needs a name")
+        with self.connect() as con:
+            cur = con.execute(
+                "INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, ?)",
+                (
+                    name[:120],
+                    str(data.get("role", "Viewer"))[:60] or "Viewer",
+                    str(data.get("email", ""))[:160],
+                    1 if data.get("active", True) else 0,
+                ),
+            )
+            user_id = int(cur.lastrowid or 0)
+        return self.user(user_id)
+
+    def user(self, user_id: int) -> dict[str, Any]:
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT u.*, EXISTS(SELECT 1 FROM auth_accounts AS a WHERE a.user_id = u.id) AS has_account "
+                "FROM users AS u WHERE u.id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            raise KeyError(user_id)
+        return {**dict(row), "active": bool(row["active"]), "has_account": bool(row["has_account"])}
+
+    def update_user(self, user_id: int, patch: dict[str, Any]) -> dict[str, Any]:
+        user = self.user(user_id)
+        active = bool(patch.get("active", user["active"]))
+        email = str(patch.get("email", user["email"]))[:160].strip()
+        with self.connect() as con:
+            con.execute(
+                "UPDATE users SET name = ?, role = ?, email = ?, active = ? WHERE id = ?",
+                (
+                    str(patch.get("name", user["name"])).strip()[:120] or user["name"],
+                    str(patch.get("role", user["role"]))[:60] or user["role"],
+                    email,
+                    1 if active else 0,
+                    user_id,
+                ),
+            )
+            con.execute(
+                "UPDATE auth_accounts SET email = ? WHERE user_id = ?",
+                (email.lower(), user_id),
+            )
+        return self.user(user_id)
+
+    def delete_user(self, user_id: int) -> bool:
+        with self.connect() as con:
+            con.execute(
+                "DELETE FROM auth_invites WHERE created_by IN "
+                "(SELECT id FROM auth_accounts WHERE user_id = ?)",
+                (user_id,),
+            )
+            con.execute(
+                "DELETE FROM auth_sessions WHERE account_id IN "
+                "(SELECT id FROM auth_accounts WHERE user_id = ?)",
+                (user_id,),
+            )
+            con.execute("DELETE FROM auth_accounts WHERE user_id = ?", (user_id,))
+            cur = con.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        return cur.rowcount > 0
+
+    # ------------------------------------------------------------------- alerts
+
+    def add_alert(self, level: str, title: str, detail: str, key: str, dedupe_minutes: int = 30) -> dict[str, Any] | None:
+        """Insert unless the same key+level was logged recently. Returns the row, or None when deduped."""
+        level = level if level in LEVELS else "info"
+        title = str(title)[:160]
+        detail = str(detail)[:400]
+        key = str(key)[:80]
+        cutoff = _now_ms() - dedupe_minutes * 60_000
+        with self.connect() as con:
+            if key:
+                recent = con.execute(
+                    "SELECT 1 FROM alerts WHERE key = ? AND level = ? AND ack = 0 AND t >= ? LIMIT 1",
+                    (key, level, cutoff),
+                ).fetchone()
+                if recent:
+                    return None
+            cur = con.execute(
+                "INSERT INTO alerts (t, level, title, detail, key, ack) VALUES (?, ?, ?, ?, ?, 0)",
+                (_now_ms(), level, title, detail, key),
+            )
+            alert_id = int(cur.lastrowid or 0)
+        return self.alert(alert_id)
+
+    def alert(self, alert_id: int) -> dict[str, Any]:
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+        if row is None:
+            raise KeyError(alert_id)
+        return {**dict(row), "ack": bool(row["ack"])}
+
+    def alerts(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            rows = con.execute("SELECT * FROM alerts ORDER BY t DESC LIMIT ?", (max(1, min(limit, 500)),)).fetchall()
+        return [{**dict(r), "ack": bool(r["ack"])} for r in rows]
+
+    def ack_alert(self, alert_id: int) -> dict[str, Any]:
+        with self.connect() as con:
+            con.execute("UPDATE alerts SET ack = 1 WHERE id = ?", (alert_id,))
+        return self.alert(alert_id)
+
+    def ack_all_alerts(self) -> int:
+        with self.connect() as con:
+            cur = con.execute("UPDATE alerts SET ack = 1 WHERE ack = 0")
+        return cur.rowcount
+
+    def clear_alerts(self) -> int:
+        with self.connect() as con:
+            cur = con.execute("DELETE FROM alerts")
+        return cur.rowcount
+
+    # -------------------------------------------------------------- inspections
+
+    def inspections(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            rows = con.execute("SELECT * FROM inspections ORDER BY t DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_inspection(self, data: dict[str, Any]) -> dict[str, Any]:
+        level = data.get("level") if data.get("level") in LEVELS else "info"
+        result = str(data.get("result", "")).strip()
+        if not result:
+            raise ValueError("Inspection needs a result")
+        with self.connect() as con:
+            cur = con.execute(
+                "INSERT INTO inspections (t, level, result, signs, note) VALUES (?, ?, ?, ?, ?)",
+                (
+                    _now_ms(),
+                    level,
+                    result[:160],
+                    str(data.get("signs", ""))[:200],
+                    str(data.get("note", ""))[:400],
+                ),
+            )
+            inspection_id = int(cur.lastrowid or 0)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
+        return dict(row)
+
+    # --------------------------------------------------------------- overrides
+
+    def overrides(self) -> dict[str, str]:
+        with self.connect() as con:
+            rows = con.execute("SELECT actuator, mode FROM actuator_overrides").fetchall()
+        return {r["actuator"]: r["mode"] for r in rows if r["mode"] in {"auto", "on", "off"}}
+
+    def set_override(self, actuator: str, mode: str) -> None:
+        with self.connect() as con:
+            if mode == "auto":
+                con.execute("DELETE FROM actuator_overrides WHERE actuator = ?", (actuator,))
+            else:
+                con.execute(
+                    "INSERT INTO actuator_overrides (actuator, mode, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(actuator) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at",
+                    (actuator, mode, dt.datetime.now().isoformat(timespec="seconds")),
+                )
+
+    # ------------------------------------------------------------------- reset
+
+    def reset_farm_data(self) -> None:
+        """Reset farm operations data while preserving the team and login records."""
+        with self.connect() as con:
+            con.execute("DELETE FROM alerts")
+            con.execute("DELETE FROM inspections")
+            con.execute("DELETE FROM stock_items")
+            con.execute("DELETE FROM settings")
+        self.seed()

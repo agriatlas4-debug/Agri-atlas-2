@@ -1,0 +1,78 @@
+import csv
+import datetime as dt
+
+from agri_api.config import CSV_FIELDS
+
+SETTING = {"airTemp": 20.0, "rh": 62.0, "co2": 700.0, "soilTemp": 17.0, "moist": 55.0}
+OFF_ACTUATORS = {key: 0 for key in CSV_FIELDS[-9:]}
+
+
+def frames(count, *, start="2026-12-12 08:00:00"):
+    base = dt.datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
+    return [(base + dt.timedelta(minutes=5 * i)).strftime("%Y-%m-%d %H:%M:%S") for i in range(count)]
+
+
+def write_csv(path, stamps, season=1, **values):
+    """Log rows in the exact column order the API exports."""
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for stamp in stamps:
+            row = {"ts": stamp, "greenhouse": season, "day": 120, "stage": 4, **OFF_ACTUATORS}
+            row.update(values)
+            writer.writerow(row)
+
+
+def test_forecast_refuses_until_thirteen_usable_samples(client):
+    response = client.get("/api/forecast")
+    assert response.status_code == 503
+    assert response.get_json()["ok"] is False
+    assert "13" in response.get_json()["error"]
+
+
+def test_forecast_history_ignores_rows_without_sensor_values(runtime, ingest, settings):
+    # The tracked CSV is full of bootstrap rows with empty sensor columns: they
+    # must never outvote the real rows the Pi just posted.
+    write_csv(settings.csv_path, frames(40, start="2026-12-01 00:00:00"))
+    for stamp in frames(5):
+        ingest(readings=SETTING, ts=stamp)
+
+    history = runtime.forecast_history()
+    assert len(history) == 5
+    assert sorted(history["ts"].dt.strftime("%Y-%m-%d %H:%M:%S")) == frames(5)
+
+
+def test_forecast_history_prefers_the_csv_when_it_holds_more_real_rows(runtime, ingest, settings):
+    write_csv(
+        settings.csv_path,
+        frames(30, start="2026-11-01 00:00:00"),
+        airTemp=19.5,
+        rh=60.0,
+        co2=650.0,
+        soilTemp=18.0,
+        moist=57.0,
+    )
+    ingest(readings=SETTING, ts=frames(1)[0])
+
+    history = runtime.forecast_history()
+    # The CSV export is appended to by ingest too, so it holds the 30 older rows
+    # plus the fresh one, and being longer it wins over the SQLite window.
+    assert len(history) == 31
+    assert history["ts"].min().month == 11
+    assert history["ts"].max().month == 12
+
+
+def test_thirteen_ingested_frames_satisfy_the_endpoint(client, runtime, ingest, monkeypatch):
+    class FakeForecaster:
+        def run(self, history):
+            return {"ok": True, "samples": len(history), "forecast": {"1h": {}, "3h": {}}}
+
+    monkeypatch.setattr(runtime.models, "forecaster", lambda: FakeForecaster())
+    for stamp in frames(12):
+        ingest(readings=SETTING, ts=stamp)
+    assert client.get("/api/forecast").status_code == 503
+
+    ingest(readings=SETTING, ts=frames(13)[-1])
+    response = client.get("/api/forecast")
+    assert response.status_code == 200
+    assert response.get_json()["samples"] == 13

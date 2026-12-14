@@ -11,11 +11,15 @@ The hardware in the Kinigi prototype is:
                            JXBS-3001-NPK-RS  0x001E..0x0020 = N, P, K (mg/kg);
                                              no moisture/temp/EC/pH channel.
                            JXBS-3001-TR-RS   0x0000..0x0006 = moisture,
-                                             temperature, EC, pH, N, P, K
-                                             (raw registers, scaled here).
-                         A channel the fitted probe does not have is sent as an
-                         empty field by the bridge and reported as null, listed
-                         under _meta.not_measured_channels.
+                                             temperature, EC, pH, N, P, K.
+                         It prints one list block per sample, already in
+                         engineering units:
+                           SOIL sample
+                             n           : 36 mg/kg
+                           ----------------------------------------
+                         A channel the fitted probe does not have reads
+                         "no sensor" and is reported as null, listed under
+                         _meta.not_measured_channels.
 
 There is no simulator: a channel that cannot be read is reported as null and
 the API lists it under _meta.missing_channels. The dashboard shows "no data"
@@ -67,6 +71,17 @@ SOIL_ROUND = (1, 1, 0, 1, 0, 0, 0)
 SOIL_TO_READING = (("moisture", "moist"), ("temperature", "soilTemp"),
                    ("ec", "ec"), ("ph", "ph"),
                    ("n", "n"), ("p", "p"), ("k", "k"))
+
+# The bridge prints one list block per sample, closed by a line of dashes:
+#
+#   SOIL sample
+#     n           : 36 mg/kg
+#     ...
+#   ----------------------------------------
+#
+# and "SOIL error" with a reason when the probe cannot be read.
+SOIL_SAMPLE_HEADER = "SOIL sample"
+SOIL_ERROR_HEADER = "SOIL error"
 
 _hw = {}
 _hw_lock = threading.Lock()
@@ -120,13 +135,42 @@ def _num_or_none(text):
     return float(text)
 
 
-def _parse_soil_line(line):
-    """'SOIL,<m>,<t>,<ec>,<ph>,<n>,<p>,<k>' -> dict in engineering units.
+def _parse_soil_block(rows):
+    """[('moisture', '23.5 %'), ...] -> dict in engineering units.
 
-    Raw registers are scaled here (7-in-1 map: moisture/pH/temperature are
-    tenths). An empty field stays None: this probe has no such channel.
-    Returns None for any line that is not a sample (SOIL,BOOT / SOIL,SCAN /
-    short or malformed lines).
+    The bridge prints engineering units itself (it applies the 0.1 scalings for
+    the 7-in-1 channels), so nothing is scaled here. A channel the fitted probe
+    does not have reads "no sensor" and stays None.
+    """
+    values = dict.fromkeys(SOIL_CHANNELS)
+    seen = False
+    for name, text in rows:
+        if name not in values:
+            continue
+        seen = True
+        values[name] = _block_value(text)
+    if not seen or all(v is None for v in values.values()):
+        return None
+    return values
+
+
+def _block_value(text):
+    """'23.5 %' -> 23.5; 'no sensor' or an empty field -> None."""
+    text = text.strip()
+    if not text or text.lower().startswith("no "):
+        return None
+    try:
+        return float(text.split()[0])
+    except (ValueError, IndexError):
+        return None
+
+
+def _parse_soil_line(line):
+    """Older bridge: 'SOIL,<m>,<t>,<ec>,<ph>,<n>,<p>,<k>' -> dict.
+
+    Kept so a Nano still running an older sketch keeps feeding the API. Raw
+    registers are scaled here. Returns None for anything that is not a sample
+    (SOIL,BOOT / SOIL,SCAN / short or malformed lines).
     """
     parts = line.split(",")
     if len(parts) < 8 or parts[1] in ("ERR", "BOOT", "SCAN"):
@@ -144,8 +188,41 @@ def _parse_soil_line(line):
     }
 
 
+def _report_soil_error(reason):
+    """Log a probe-side failure, and count "zero" as a live link."""
+    global _nano_warn_at, _nano_link_at
+    if reason == "zero":
+        # A valid frame with all-zero nutrients: the link is fine, the probe
+        # just has nothing to report.
+        _nano_link_at = time.monotonic()
+    if time.monotonic() - _nano_warn_at > 300:
+        print(f"[sensors] soil bridge: probe {reason}")
+        _nano_warn_at = time.monotonic()
+
+
+def _store_soil_values(values):
+    global _nano_value, _nano_absent, _nano_at, _nano_link_at
+    with _nano_lock:
+        _nano_value = values
+        _nano_absent = {n for n, v in values.items() if v is None}
+        _nano_at = time.monotonic()
+        _nano_link_at = _nano_at
+
+
+def _store_soil_block(header, rows):
+    """Finish one list block the bridge has just closed."""
+    if header is None:
+        return
+    if header.startswith(SOIL_ERROR_HEADER):
+        _report_soil_error(dict(rows).get("reason", "error"))
+        return
+    values = _parse_soil_block(rows)
+    if values is not None:
+        _store_soil_values(values)
+
+
 def _nano_loop():
-    """Read the Arduino soil bridge: one 'SOIL,...' line every ~2 s."""
+    """Read the Arduino soil bridge: one list block every ~1 s."""
     global _nano_value, _nano_absent, _nano_at, _nano_warn_at, _nano_link_at
     while not _nano_stop:
         try:
@@ -153,29 +230,35 @@ def _nano_loop():
             with serial.Serial(NANO_PORT, NANO_BAUD, timeout=1) as port:
                 port.reset_input_buffer()
                 print(f"[sensors] soil bridge connected on {NANO_PORT}")
+                header, rows = None, []
                 while not _nano_stop:
                     line = port.readline().decode("ascii", "replace").strip()
-                    if not line.startswith("SOIL,"):
+                    if not line:
                         continue
-                    parts = line.split(",")
-                    if len(parts) > 1 and parts[1] == "ERR":
-                        reason = parts[2] if len(parts) > 2 else "error"
-                        if reason == "zero":
-                            # A valid frame with all-zero nutrients: the link is
-                            # fine, the probe just has nothing to report.
-                            _nano_link_at = time.monotonic()
-                        if time.monotonic() - _nano_warn_at > 300:
-                            print(f"[sensors] soil bridge: probe {reason}")
-                            _nano_warn_at = time.monotonic()
-                        continue
-                    values = _parse_soil_line(line)
-                    if values is None:
-                        continue
-                    with _nano_lock:
-                        _nano_value = values
-                        _nano_absent = {n for n, v in values.items() if v is None}
-                        _nano_at = time.monotonic()
-                        _nano_link_at = _nano_at
+
+                    if (line.startswith(SOIL_SAMPLE_HEADER)
+                            or line.startswith(SOIL_ERROR_HEADER)):
+                        _store_soil_block(header, rows)
+                        header, rows = line, []
+                    elif set(line) == {"-"}:
+                        # the divider closes the block
+                        _store_soil_block(header, rows)
+                        header, rows = None, []
+                    elif line.startswith("SOIL,"):
+                        # older sketch: one comma-separated line per sample
+                        _store_soil_block(header, rows)
+                        header, rows = None, []
+                        parts = line.split(",")
+                        if len(parts) > 1 and parts[1] == "ERR":
+                            _report_soil_error(
+                                parts[2] if len(parts) > 2 else "error")
+                        else:
+                            values = _parse_soil_line(line)
+                            if values is not None:
+                                _store_soil_values(values)
+                    elif header and ":" in line:
+                        name, _, value = line.partition(":")
+                        rows.append((name.strip(), value.strip()))
         except Exception as e:
             if time.monotonic() - _nano_warn_at > 300:
                 print(f"[sensors] soil bridge unavailable on {NANO_PORT} ({e})")

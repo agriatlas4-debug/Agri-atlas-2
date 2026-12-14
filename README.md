@@ -1,6 +1,6 @@
 # Agri-Atlas AI: Kinigi potato models
 
-Two trained models plus the Raspberry Pi server that runs them behind the Agri-Atlas dashboard.
+Two trained models, a Raspberry Pi edge agent and the server that run them behind the Agri-Atlas dashboard. The Pi only reads sensors, drives relays and classifies leaf photos; the API holds the rules, the database and the forecasts, and serves the Next.js dashboard.
 
 | Model | What it does | Trained on | Test result |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Two trained models plus the Raspberry Pi server that runs them behind the Agri-A
 ## Read this first: what the results do and don't mean
 
 - **Photo model.** The data is real, but PlantVillage photos are single leaves on plain backgrounds in good light. Expect lower accuracy on field photos of whole Kinigi plants. It detects **disease**, not water stress: no public water-stress dataset exists. `pi/capture_dataset.py` collects Kinigi photos with the labels from your PLANTS_HEALTH deck (`healthy`, `early_stress`, `advanced_stress`). Retrain with the same script once you have ~300 photos per class.
-- **Forecaster and fault detector.** These were trained on **simulated** data, because no real logs exist yet. The numbers prove the pipeline works end to end, not that the model is accurate in your greenhouse. The Pi server logs every reading to `data/sensor_log.csv` in the exact training format. After 3–4 weeks of real data, retrain (see below) and trust the new metrics, not these.
+- **Forecaster and fault detector.** These were trained on **simulated** data, because no real logs exist yet. The numbers prove the pipeline works end to end, not that the model is accurate in your greenhouse. The API logs every ingested reading to `apps/api/data/sensor_log.csv` in the exact training format. After 3–4 weeks of real data, retrain (see below) and trust the new metrics, not these.
 
 ## Results in detail
 
@@ -44,16 +44,35 @@ forecast/simulate_data.py     synthetic Kinigi greenhouse generator (bootstrap o
 forecast/features.py          features shared by training and runtime
 forecast/train_forecast.py    forecaster + fault detector training and evaluation
 forecast/predict_forecast.py  runtime: forecasts, early warnings, sensor faults
-pi/server.py                  HTTP API + WebSocket live feed + dashboard + 5-min logger + rule engine
-pi/controller.py              Kinigi rules R1–R7 → relays (gpiozero)
+pi/agent.py                   edge agent: reads sensors → POST /api/ingest → applies the returned commands
+pi/controller.py              relay driver only (GPIO); the rules live in the API
 pi/sensors.py                 hardware readers; unreadable channels report null
 pi/capture_dataset.py         collect labelled Kinigi photos
-pi/web/templates/             HTML pages (index, monitoring, controls, …)
-pi/web/assets/css/            design tokens, base, layout and component styles
-pi/web/assets/js/core/        shared state, spec, API, rules, charts and shell
-pi/web/assets/js/pages/       one ES module per page
+pi/camera.py                  CSI/USB capture used by the agent for photo checks
+apps/api/                     Flask API: ingest, rules, SQLite + CSV log, SSE, forecast, vision, records
+apps/api/data/                runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
+apps/web/                     Next.js dashboard (static export, served by the API)
+packages/contracts/           shared TypeScript wire contract
+data/                         training/capture scratch (setup_data.sh, vision/, forecast/, pi/capture_dataset.py)
 models/                       trained models (ready to use)
 ```
+
+## How the pieces talk
+
+```
+Pi (edge)                         Server (apps/api)                Browser (apps/web)
+pi/agent.py  -- readings -->  POST /api/ingest
+             <-- commands --  rules R1-R7 + interlocks
+                              SQLite + sensor_log.csv
+                              GET /api/stream (SSE)  -->  Next.js dashboard
+```
+
+The Pi has no control rules of its own: it reads the sensors, posts a frame and
+drives the relays to whatever states the API answers with. If the API stays
+unreachable for `AGRI_FAILSAFE_SECONDS` (default 180) the agent switches every
+relay off. Frames the API cannot accept are buffered to
+`data/agent_queue.jsonl` and replayed in order; the API ignores a timestamp it
+already stored, so a replay cannot duplicate rows.
 
 ## Dashboard pages
 
@@ -62,52 +81,137 @@ models/                       trained models (ready to use)
 | `/` | Overview: crop cycle, headline readings, trend, AI forecast, camera |
 | `/monitoring` | Every sensor channel against the Kinigi spec, stage by stage |
 | `/controls` | Actuator states, manual overrides, rule set |
-| `/health` | Live camera, AI leaf-photo check and field assessment log |
+| `/health` | Latest Pi snapshot, AI leaf-photo check and field assessment log |
 | `/stock` | Inventory, minimum levels and low-stock alerts |
 | `/alerts` | Out-of-range readings and the acknowledgement log |
 | `/analytics` | History, optimal-band tracking and summary statistics |
 | `/users` | Team members, roles and access state |
 | `/settings` | Farm identity, planting date, theme and data source |
 
-The pages share `pi/web/assets/css/` and `pi/web/assets/js/core/`; each page
-loads one small module from `pi/web/assets/js/pages/`. The Pi server maps the
-clean URLs above to the matching template in `pi/web/templates/` and serves
-`/assets/...` directly. See `pi/web/README.md` for the file map and how to add a
-page.
+The pages are React components in `apps/web/src/components/pages/`, one route per
+directory under `apps/web/src/app/`, and the wire types come from
+`@agri/contracts`. `pnpm build:web` exports the static site to `apps/web/out`;
+copy it to `apps/api/static_build` and Flask serves it on the same port as the
+API, so production needs no Node runtime.
 
-Live readings are pushed over WebSocket (`/ws`) every `AGRI_STREAM_SECONDS`
+## Accounts and access
+
+The dashboard uses invite-only username/email and password accounts. The first
+account becomes the farm administrator. Generate a one-time bootstrap code and
+set it as `AGRI_BOOTSTRAP_INVITE` before starting the API:
+
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(24))'
+AGRI_BOOTSTRAP_INVITE='paste-the-generated-code-here' \
+AGRI_INGEST_TOKEN='replace-with-a-long-random-secret' \
+AGRI_PLANTING=2026-08-10 python apps/api/run.py
+```
+
+After the administrator signs in, create email-bound, single-use invitations
+from **Users → Invite an account**. Invite codes expire after seven days.
+Passwords are stored as scrypt hashes; sessions use HttpOnly cookies and expire
+after 12 hours. Set `AGRI_COOKIE_SECURE=1` when the API is served over HTTPS;
+leave it unset for local HTTP development.
+
+Dashboard API routes require a signed-in account. Viewer accounts are
+read-only; only Admin accounts can manage users, invitations and farm reset.
+The Pi continues to use `X-Agri-Device-Token` for ingest and photo results. Manual
+actuator changes use the signed-in dashboard session (no separate control token). Google sign-in
+and self-service password reset are unavailable; they need separate OAuth and
+email-delivery integrations.
+
+**Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
+default) plus shadcn/ui primitives in `apps/web/src/components/ui/`
+(`Button`, `Card`, `Badge`, `ToggleGroup`, `Table`, `Dialog`, `Input`,
+`Skeleton`, `ConfirmAction`). Two rules keep it coherent:
+
+- `apps/web/src/app/globals.css` imports Tailwind's `theme` and `utilities`
+  layers only — **not** preflight, because `styles/base.css` is already the
+  reset for this dashboard.
+- `@theme inline` maps Tailwind's colour/radius names onto the existing CSS
+  variables in `styles/tokens.css`, so `bg-card`, `text-ink-2`, `border-line`
+  and shadcn's `bg-background`/`text-foreground` all resolve to the same palette
+  in light and dark mode. There is one palette, in one file.
+
+Bespoke visuals (the crop-cycle strip, chart wrapper, camera frame, result
+panels, checkboxes) stay in `styles/components.css`. To add a shadcn component,
+run `pnpm dlx shadcn@latest add <name>` inside `apps/web`; `components.json`
+already points at `@/components/ui` and this stylesheet.
+
+Live readings arrive over SSE (`/api/stream`) every `AGRI_STREAM_SECONDS`
 (default `1`); the dashboard reconnects automatically and falls back to HTTP
-polling if the socket drops.
+polling if the stream drops. `/api/readings` carries `_meta.stale` and
+`_meta.last_seen`, so the UI can say "Pi offline" instead of showing old numbers
+as live.
 
-## Run on the Raspberry Pi
+## Run it
+
+Two processes. The API runs on a server (or a laptop while developing):
+
+```bash
+pip install -r apps/api/requirements.txt
+AGRI_BOOTSTRAP_INVITE='paste-a-generated-one-time-code-here' \
+AGRI_INGEST_TOKEN='replace-with-a-long-random-secret' \
+AGRI_PLANTING=2026-08-10 python apps/api/run.py     # http://<server>:8000
+# For an HTTPS deployment also set AGRI_COOKIE_SECURE=1.
+```
+
+and the agent runs on the Pi:
 
 ```bash
 pip install -r requirements-pi.txt
-# Set a private, long token before enabling physical relay overrides.
-AGRI_CONTROL_TOKEN='replace-with-a-long-random-secret' AGRI_PLANTING=2026-08-10 python pi/server.py
-# Manual overrides still won't drive relays when no Pi is reachable.
-# live WebSocket push interval: AGRI_STREAM_SECONDS=1 (default)
-# open http://<pi-address>:8000
+AGRI_API_BASE=https://farm.example.com \
+AGRI_INGEST_TOKEN='replace-with-a-long-random-secret' \
+python pi/agent.py
+# one frame and exit:            python pi/agent.py --once
+# read the sensors, no network:  python pi/agent.py --check
+# periodic photo check:          AGRI_VISION_SECONDS=3600
 ```
 
-The dashboard switches to the live feed by itself and shows the **AI forecast** card (Overview) and **AI photo check** (Camera & plant health). Forecasts need at least 1 hour of logged data (13 samples at 5-minute intervals); 12 hours gives the fault detector full context. Channels the hardware cannot read are reported as `null` and shown as "No data" — there is no simulator, so a value on screen is a measured value.
+`AGRI_POST_SECONDS` overrides the sampling interval; otherwise the agent follows
+the `interval_s` the API sends (default `AGRI_LOG_SECONDS`, 300). When
+`AGRI_INGEST_TOKEN` is unset the API only accepts ingest from loopback, so a
+public deployment cannot be written to anonymously.
 
-API: `GET /ws` (WebSocket live feed), `GET /api/readings`, `GET /api/forecast`, `GET /api/actuators`, `POST /api/actuators` (manual mode; requires `X-Agri-Control-Token`), `POST /api/vision` (image bytes), `GET /api/vision/camera`, and `GET /api/vision/stream` (MJPEG).
+Forecasts need at least 1 hour of logged data (13 samples at 5-minute
+intervals); 12 hours gives the fault detector full context. Channels the
+hardware cannot read are reported as `null` and shown as "No data" — there is no
+simulator, so a value on screen is a measured value.
 
-Enter the same `AGRI_CONTROL_TOKEN` on the Settings page to enable physical manual controls; the browser keeps it only for the current session. Controls are disabled if the Pi token is unset. Keep the server on a trusted private network. Irrigation has a hard interlock when soil O₂ is below 8% or unavailable, and acid/alkali cannot run together. The Pi logs readings to both `data/agri-atlas.db` and the CSV export `data/sensor_log.csv`.
+API: `POST /api/ingest` (device frames, `X-Agri-Device-Token`), `GET /api/device`,
+`GET /api/readings`, `GET /api/stream` (SSE), `GET /api/history`, `GET /api/forecast`,
+`GET /api/actuators`, `POST /api/actuators` (manual mode; requires
+`X-Agri-Control-Token`), `POST /api/vision` (uploaded photo), `POST /api/vision/result`
+(the Pi posts its classification + snapshot), `GET /api/vision/latest`,
+`GET /api/vision/frame`, `POST /api/vision/request`, `GET /api/auth/session`,
+`POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`,
+and Admin-only invitation routes at `/api/auth/invites`.
 
-Camera analysis runs against a fresh Pi-camera capture or an uploaded photo. The current label, confidence, class probabilities and advice are held in browser memory only; neither images nor camera predictions are written to disk. The live video stream itself is not continuously classified.
+Enter the same `AGRI_CONTROL_TOKEN` on the Settings page to enable physical manual controls; the browser keeps it only for the current session. Controls are disabled if the token is unset. The override is stored by the API and reaches the Pi on its next ingest, so no inbound connection to the Pi is ever needed. Irrigation has a hard interlock when soil O₂ is below 8% or unavailable, and acid/alkali cannot run together. Readings are stored by the API in `apps/api/data/agri-atlas.db` and the CSV export `apps/api/data/sensor_log.csv` (that one is tracked, the DB is not).
 
-For the systemd service, add the token with `sudo systemctl edit agri-atlas-2`:
+Photo checks run on the Pi: the agent captures a frame, classifies it with the ONNX model and posts the label, confidence, class probabilities and JPEG to `/api/vision/result`, where they are stored. An uploaded photo is classified by the API instead. The Frame view always shows the newest stored snapshot, not a live video feed.
+
+For the systemd services, put the secrets in drop-ins so they stay out of git:
 
 ```ini
+# server, /etc/systemd/system/agri-atlas-2.service
 [Service]
-Environment="AGRI_CONTROL_TOKEN=replace-with-a-long-random-secret"
+Environment="AGRI_BOOTSTRAP_INVITE=replace-with-a-one-time-random-code"
+Environment="AGRI_INGEST_TOKEN=replace-with-a-long-random-secret"
+Environment="AGRI_COOKIE_SECURE=1"
+
+# Pi, /etc/systemd/system/agri-atlas-agent.service
+[Service]
+Environment="AGRI_API_BASE=https://farm.example.com"
+Environment="AGRI_INGEST_TOKEN=replace-with-a-long-random-secret"
 ```
 
-Then run `sudo systemctl daemon-reload && sudo systemctl restart agri-atlas-2` and enter that token in the dashboard Settings page. Do not commit the real token to the repository.
+Then `sudo systemctl daemon-reload && sudo systemctl restart agri-atlas-2` (and
+`agri-atlas-agent` on the Pi) and enter that control token on the Settings page.
+Do not commit the real tokens to the repository.
 
-Edit `pi/sensors.py` (register maps, calibration) and `RELAY_PINS` in `pi/controller.py` to match your wiring.
+Edit `pi/sensors.py` (register maps, calibration) and `RELAY_PINS` in
+`pi/controller.py` to match your wiring.
 
 ## Retrain
 
@@ -119,11 +223,13 @@ pip install -r requirements-train.txt
 python vision/train_vision.py --data data/images --out models/vision
 python vision/train_vision.py --data data/kinigi_images --out models/vision --mode finetune --epochs 25   # GPU
 
-# forecaster on real logs (copy data/sensor_log.csv from the Pi; needs 3+ seasons or blocks
-# in the 'greenhouse' column for the train/val/test split)
-cd forecast && python train_forecast.py --data ../data/sensor_log.csv --faults none --out ../models/forecast
+# forecaster on real logs (take apps/api/data/sensor_log.csv from the API host; needs 3+ seasons
+# or blocks in the 'greenhouse' column for the train/val/test split)
+cd forecast && python train_forecast.py --data ../apps/api/data/sensor_log.csv --faults none --out ../models/forecast
 ```
 
-Copy the new `models/` folder to the Pi and restart the server. Keep `scikit-learn` and `lightgbm` versions the same on both machines.
+Copy the new `models/` folder to the API host (forecast) and to the Pi (vision),
+then restart both services. Keep `scikit-learn` and `lightgbm` versions the same
+wherever they are imported.
 
 Sources: Kinigi thresholds from *SPEC-KINIGI-AIR-002* and *Soil Conditions Specification v2.0*; visual signs from *PLANTS_HEALTH*; leaf images from the PlantVillage dataset (Hughes & Salathé, 2015; github.com/spMohanty/PlantVillage-Dataset, check its license before commercial use).

@@ -1,0 +1,126 @@
+"""Runtime configuration, read once from the environment.
+
+Every setting has the same name as before the Flask migration (AGRI_*), so the
+existing systemd unit and deployment notes keep working.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# repo root: apps/api/agri_api/config.py -> apps/api/agri_api -> apps/api -> apps -> root
+ROOT = Path(__file__).resolve().parents[3]
+# The API owns its runtime store; keep it beside the app, not at the repo root.
+# apps/api/agri_api/config.py -> agri_api -> api
+API_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _flag(name: str, default: bool = True) -> bool:
+    return os.environ.get(name, "1" if default else "0").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _csv(name: str, default: str) -> tuple[str, ...]:
+    raw = os.environ.get(name, default)
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+@dataclass(frozen=True)
+class Settings:
+    root: Path = ROOT
+    planting: dt.date = field(default_factory=lambda: dt.date.fromisoformat(os.environ.get("AGRI_PLANTING", "2026-08-10")))
+    season: int = int(os.environ.get("AGRI_SEASON", "1"))
+    port: int = int(os.environ.get("AGRI_PORT", "8000"))
+    log_seconds: int = int(os.environ.get("AGRI_LOG_SECONDS", "300"))
+    stream_seconds: float = max(0.2, float(os.environ.get("AGRI_STREAM_SECONDS", "1")))
+    control_token: str = os.environ.get("AGRI_CONTROL_TOKEN", "").strip()
+    # Shared secret the Pi presents on POST /api/ingest. Empty = loopback only.
+    ingest_token: str = os.environ.get("AGRI_INGEST_TOKEN", "").strip()
+    # One-time code for the first administrator. Later invites are database-backed.
+    bootstrap_invite: str = os.environ.get("AGRI_BOOTSTRAP_INVITE", "").strip()
+    # Set to 1 when the API is served over HTTPS.
+    session_cookie_secure: bool = field(default_factory=lambda: _flag("AGRI_COOKIE_SECURE", False))
+    # Age after which the dashboard calls the device offline (3 missed samples).
+    stale_seconds: int = int(os.environ.get("AGRI_STALE_SECONDS", "900"))
+
+    data_dir: Path = field(default_factory=lambda: API_ROOT / "data")
+    db_path: Path = field(default_factory=lambda: API_ROOT / "data" / "agri-atlas.db")
+    csv_path: Path = field(default_factory=lambda: API_ROOT / "data" / "sensor_log.csv")
+    model_dir: Path = field(default_factory=lambda: ROOT / "models")
+    static_dir: Path = field(default_factory=lambda: ROOT / "apps" / "api" / "static_build")
+
+    cors_origins: tuple[str, ...] = field(default_factory=lambda: _csv("AGRI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
+    start_workers: bool = field(default_factory=lambda: _flag("AGRI_START_WORKERS", True))
+    sensor_backend: str = os.environ.get("AGRI_NPK_BACKEND", "nano").strip().lower()
+
+    @property
+    def csv_fields(self) -> list[str]:
+        return CSV_FIELDS
+
+    def ensure_dirs(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def as_public_dict(self) -> dict[str, object]:
+        """Non-secret settings safe to expose on /api/health."""
+        return {
+            "planting": self.planting.isoformat(),
+            "season": self.season,
+            "log_seconds": self.log_seconds,
+            "stream_seconds": self.stream_seconds,
+            "sensor_backend": self.sensor_backend,
+            # Manual control is session-authenticated (non-viewer users).
+            "manual_control_enabled": True,
+            "device_stale_seconds": self.stale_seconds,
+        }
+
+
+# Column order of apps/api/data/sensor_log.csv and the readings table.
+CSV_FIELDS = [
+    "ts",
+    "greenhouse",
+    "day",
+    "stage",
+    "airTemp",
+    "rh",
+    "co2",
+    "o2",
+    "nh3",
+    "gas",
+    "soilTemp",
+    "moist",
+    "ph",
+    "ec",
+    "soilO2",
+    "n",
+    "p",
+    "k",
+    "fans",
+    "dehum",
+    "shade",
+    "mist",
+    "irrig",
+    "drain",
+    "rootcool",
+    "acid",
+    "alkali",
+]
+
+# Every channel the Pi may report. Mirrors @agri/contracts SENSOR_CHANNELS;
+# ingest drops anything else so a typo cannot reach the database.
+SENSOR_CHANNELS = [
+    "airTemp",
+    "rh",
+    "co2",
+    "o2",
+    "nh3",
+    "gas",
+    "soilTemp",
+    "moist",
+    "ph",
+    "ec",
+    "soilO2",
+    "n",
+    "p",
+    "k",
+]

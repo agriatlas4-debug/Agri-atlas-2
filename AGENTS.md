@@ -7,29 +7,47 @@ Two trained models plus the Raspberry Pi server that runs them behind the dashbo
 
 Read `README.md` first — it documents results, retraining, and sources.
 
+## Topology
+```
+Pi (edge)                        Server (apps/api)                Browser (apps/web)
+pi/agent.py  -- readings -->  POST /api/ingest
+             <-- commands --  rules R1-R7 + interlocks
+                              SQLite + sensor_log.csv
+                              GET /api/stream (SSE)  -->  Next.js dashboard
+```
+- The Pi has **no control rules**: `pi/agent.py` reads sensors, posts a frame and drives relays to the states the API answers with. Frames that cannot be delivered are buffered in `data/agent_queue.jsonl` and replayed; ingest is idempotent by device `ts`, so replay cannot duplicate rows.
+- `AGRI_FAILSAFE_SECONDS` (default 180): all relays off once the API has been unreachable that long.
+- Photo classification runs on the Pi (`vision/predict_vision.py`, ONNX); the label + JPEG are posted to `/api/vision/result`. The API only classifies dashboard uploads.
+- `apps/api` never touches GPIO, serial or a camera.
+
 ## Commands
-- Pi runtime: `pip install -r requirements-pi.txt` → `AGRI_PLANTING=2026-08-10 python pi/server.py` → dashboard/API on port 8000.
-- Retrain: `pip install -r requirements-train.txt && ./setup_data.sh`; photo model: `python vision/train_vision.py --data <dir> --out models/vision`; forecaster: `cd forecast && python train_forecast.py --data ../data/sensor_log.csv --faults none --out ../models/forecast`.
+- API (server/laptop): `pip install -r apps/api/requirements.txt` → set `AGRI_BOOTSTRAP_INVITE` and `AGRI_INGEST_TOKEN` (or rotate device token from admin Settings after first login) → `AGRI_PLANTING=2026-08-10 python apps/api/run.py` → API + dashboard on port 8000 (serves the exported `apps/web` build from `apps/api/static_build`). Manual actuator control uses signed-in dashboard roles (Viewer read-only).
+- Pi agent: `pip install -r requirements-pi.txt` → `AGRI_API_BASE=... AGRI_INGEST_TOKEN=... python pi/agent.py` (`--once`, `--check`, `--no-vision`).
+- Frontend: `pnpm dev:web` (dev) and `pnpm build:web` (static export → copy `apps/web/out` to `apps/api/static_build`).
+- Styling: Tailwind v4 via `@tailwindcss/turbopack` (configured in `apps/web/next.config.ts`); shadcn/ui primitives in `apps/web/src/components/ui/`; tokens bridged through `@theme inline` in `apps/web/src/app/globals.css`; preflight intentionally not imported (base.css is the reset). Add components with `pnpm dlx shadcn@latest add <name>` inside `apps/web`.
+- Tests: `python -m pytest apps/api/tests -q`, `node packages/contracts/test/contracts.test.mjs`, `pnpm typecheck`, `pnpm lint`.
+- Retrain: `pip install -r requirements-train.txt && ./setup_data.sh`; photo model: `python vision/train_vision.py --data <dir> --out models/vision`; forecaster: `cd forecast && python train_forecast.py --data ../apps/api/data/sensor_log.csv --faults none --out ../models/forecast`.
 - Keep trainer/runtime versions aligned: `scikit-learn==1.8.0`, `lightgbm==4.7.0` (must match the forecast bundle).
 
 ## Runtime / service
-- systemd unit: `/etc/systemd/system/agri-atlas-2.service` — enabled, active; user `agri-atlas`; working dir `/home/agri-atlas/agri-atlas-2`; ExecStart venv python `pi/server.py`; env `AGRI_PORT=8000`, `AGRI_LOG_SECONDS=300`, `PYTHONUNBUFFERED=1`; `Restart=on-failure`.
-- `pi/server.py` self-cleans stale listeners on EADDRINUSE and retries the bind.
-- Entry: stdlib `ThreadingHTTPServer`. Endpoints: `GET /ws` (WebSocket live feed, JSON every `AGRI_STREAM_SECONDS`, default 1), `GET /api/readings`, `GET /api/actuators`, `GET /api/forecast`, `POST /api/vision`, `GET /api/vision/camera`, `GET /api/vision/stream?zoom=N` (MJPEG, boundary `frame`). `/ws` is served on the same port and broadcasts only while at least one client is connected.
-- Web UI: multi-page static app in `pi/web/` (no build step). HTML pages live in `templates/`; shared CSS in `assets/css/`; shared ES modules in `assets/js/core/`; one module per page in `assets/js/pages/`. Clean URLs map to templates (`/`, `/monitoring`, `/controls`, `/health`, `/stock`, `/alerts`, `/analytics`, `/users`, `/settings`); `/agri-atlas.html` redirects to `/`.
+- API: Flask app factory in `apps/api/agri_api/__init__.py`; blueprints in `api/` (`ingest`, `readings`, `actuators`, `forecast`, `vision`, farm records); pure rules in `services/rules.py`; ingest-driven `Runtime` in `services/sampling.py`; SQLite + CSV in `services/store.py`; SSE in `live.py` (`GET /api/stream`, event `readings`); static export served by `web.py`. Runtime state lives in `apps/api/data/` (`agri-atlas.db` untracked, `sensor_log.csv` tracked).
+- Endpoints: dashboard requests require a user session; auth uses `GET /api/auth/session`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, and Admin-only `/api/auth/invites` / `/api/auth/device-token*`. `POST /api/ingest` and `POST /api/vision/result` use the Pi's `X-Agri-Device-Token` (DB-managed token overrides `AGRI_INGEST_TOKEN` env fallback). `POST /api/actuators` uses the signed-in session (Viewer read-only).
+- Auth: the one-time `AGRI_BOOTSTRAP_INVITE` creates the first Admin; Admins issue later invites in Users. Set `AGRI_COOKIE_SECURE=1` for HTTPS. Google login/password-reset email require OAuth/SMTP configuration. `AGRI_STALE_SECONDS` (default 900) decides when the Pi counts as offline.
+- Agent env: `AGRI_API_BASE`, `AGRI_INGEST_TOKEN`, `AGRI_DEVICE_ID`, `AGRI_POST_SECONDS`, `AGRI_VISION_SECONDS`, `AGRI_FAILSAFE_SECONDS`, `AGRI_QUEUE_PATH`, plus every `AGRI_*` read by `pi/sensors.py` and `pi/camera.py`.
 
 ## Hardware (current, Nov 2026)
 - In use: DHT11 (GPIO4), MQ135 (D0 GPIO27 + ADS1115 A0; CO2 estimated from MQ135), CSI camera (OV5647 via Picamera2) for vision, gpiozero relays for actuators (`RELAY_PINS` in `pi/controller.py`, active-low).
 - No RS485 dongle: an Arduino Nano running `firmware/nano_soil_bridge` bridges the probe to USB instead (`AGRI_NPK_BACKEND=nano`, `AGRI_NANO_PORT=/dev/ttyUSB0`).
 - The fitted probe is a **JXBS-3001-NPK-RS** (label: 12-24 V DC): nitrogen, phosphorus and potassium only. Registers `0x001E..0x0020` = N, P, K in mg/kg; `soilTemp`, `moist`, `ph` and `ec` have no sensor and always report null.
-- The bridge autodetects the probe map at boot and prints `SOIL,BOOT,map=npk|7in1`. A **JXBS-3001-TR-RS** ("7-in-1") is supported without code changes: registers `0x0000..0x0006` = moisture, temperature, EC, pH, N, P, K (raw; `pi/sensors.py` applies the 0.1 scalings). Jumper A1 to GND forces the NPK map; A0 to GND sweeps the register map at boot.
-- Whether a soil channel is "no sensor" or "missing" is now decided per reading: an empty field from the bridge means the probe has no such channel and the channel is listed in `_meta.not_measured_channels`; a null without that marker is a wiring fault.
+- The bridge autodetects the probe map at boot and prints `SOIL,BOOT,map=npk|7in1`. A **JXBS-3001-TR-RS** ("7-in-1") is supported without code changes: registers `0x0000..0x0006` = moisture, temperature, EC, pH, N, P, K (the bridge prints them in engineering units, applying the 0.1 scalings itself). Jumper A1 to GND forces the NPK map; A0 to GND sweeps the register map at boot.
+- Whether a soil channel is "no sensor" or "missing" is now decided per reading: the bridge prints `no sensor` for a channel the probe does not have and the channel is listed in `_meta.not_measured_channels`; a null without that marker is a wiring fault.
 - Dropped/unused: FC-22, BME280, SCD30, DS18B20.
-- Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before this server can use those pins.
+- Old agri-atlas monitor held GPIO4/GPIO27 — must be stopped before `pi/agent.py` can use those pins.
 - No simulator exists: a channel that cannot be read is reported as `null`, listed in `_meta.missing_channels`, and shown as "No data" in the dashboard. `/api/forecast` refuses to run until real logs have ≥13 rows.
 - NPK probe (HW-97 on the GPIO UART): if `/dev/serial0` cannot be opened or the response fails its CRC check, the probe reports no data (never a made-up value).
 
 ## Gotchas
-- No tests, CI, lint, typecheck, or pre-commit config exists in this repo.
-- `/api/forecast` needs ≥1 h of `data/sensor_log.csv` history; fault detector needs ≥13 rows.
+- Tests: `python -m pytest apps/api/tests -q` (Flask test client, no hardware), `node packages/contracts/test/contracts.test.mjs`, `pnpm typecheck`. No CI or pre-commit config.
+- `/api/forecast` needs ≥1 h of `apps/api/data/sensor_log.csv` history; fault detector needs ≥13 rows. Rows are written by ingest, so history only exists once the agent is posting.
+- `apps/api/tests/test_vision.py` posts multipart frames; keep `pillow` and `onnxruntime` out of the required path (the classifier is only constructed for an uploaded photo).
 - `AGENTS.md` is intentionally kept minimal; details live in `README.md` and inline module docstrings.
