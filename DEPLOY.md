@@ -50,6 +50,7 @@ Service → **Variables** → add (`.env.example` in the repo mirrors this list)
 | `AGRI_COOKIE_SECURE` | `1` |
 | `AGRI_COOKIE_SAMESITE` | `lax` on one domain, **`none`** for `*.vercel.app` + `*.up.railway.app` |
 | `AGRI_CORS_ORIGINS` | `https://<your-dashboard-domain>` (comma-separated, no trailing slash) |
+| `AGRI_DASHBOARD_URL` | `https://<your-dashboard-domain>` so `/` on the API redirects to Vercel |
 
 Optional: `AGRI_STALE_SECONDS` (900), `AGRI_LOG_SECONDS` (300),
 `AGRI_STREAM_SECONDS` (1).

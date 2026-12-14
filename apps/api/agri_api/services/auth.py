@@ -451,6 +451,9 @@ def register_auth_guards(app) -> None:
             return None
 
         if path == "/":
+            # A hosted API has no dashboard of its own: send visitors to Vercel.
+            if service.settings.dashboard_url:
+                return redirect(service.settings.dashboard_url)
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:
                 return redirect("/sign-in/")
             return None

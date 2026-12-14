@@ -59,6 +59,9 @@ class Settings:
     csv_path: Path = field(default_factory=lambda: API_ROOT / "data" / "sensor_log.csv")
     model_dir: Path = field(default_factory=lambda: ROOT / "models")
     static_dir: Path = field(default_factory=lambda: ROOT / "apps" / "api" / "static_build")
+    # Public URL of a dashboard hosted elsewhere (Vercel). When the API has no
+    # local build, "/" redirects here instead of answering 404.
+    dashboard_url: str = field(default_factory=lambda: os.environ.get("AGRI_DASHBOARD_URL", "").strip())
 
     cors_origins: tuple[str, ...] = field(default_factory=lambda: _csv("AGRI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
     start_workers: bool = field(default_factory=lambda: _flag("AGRI_START_WORKERS", True))

@@ -13,7 +13,7 @@ import mimetypes
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, Response, jsonify, redirect, send_from_directory
 
 from .context import get_settings
 
@@ -91,12 +91,20 @@ def register_static(app: Flask) -> None:
         return jsonify({"ok": False, "error": "not found"}), 404
 
     def _not_built() -> Any:
+        # A hosted API (Railway) has no dashboard of its own: send browsers to
+        # the separately deployed one when its URL is known.
+        target = get_settings(app).dashboard_url
+        if target:
+            return redirect(target, code=302)
         return (
             jsonify(
                 {
                     "ok": False,
-                    "error": "Dashboard not built. Run `pnpm build:web`, then copy apps/web/out to apps/api/static_build.",
+                    "error": (
+                        "This host serves the Agri-Atlas API only; the dashboard is deployed separately. "
+                        "For a local copy, run `pnpm build:web:static` and copy apps/web/out to apps/api/static_build."
+                    ),
                 }
             ),
-            503,
+            404,
         )

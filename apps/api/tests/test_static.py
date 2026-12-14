@@ -58,5 +58,19 @@ def test_api_paths_never_fall_through_to_the_spa(client, static_site):
 
 def test_build_hint_when_export_is_missing(client):
     response = client.get("/")
-    assert response.status_code == 503
-    assert "pnpm build:web" in response.get_json()["error"]
+    assert response.status_code == 404
+    body = response.get_json()
+    assert body["ok"] is False
+    assert "API only" in body["error"]
+
+
+def test_missing_build_redirects_to_hosted_dashboard(app, settings):
+    from dataclasses import replace
+
+    hosted = replace(settings, dashboard_url="https://agri.example.rw")
+    app.extensions["agri_settings"] = hosted
+    app.extensions["agri_auth"].settings = hosted
+
+    response = app.test_client().get("/")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "https://agri.example.rw"
