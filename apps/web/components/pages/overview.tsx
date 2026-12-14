@@ -20,7 +20,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Icon } from "@/lib/icons";
 import { useFarm } from "@/state/farm-provider";
 
-const HEADLINE: SensorChannel[] = ["airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec", "soilO2"];
+const HEADLINE: SensorChannel[] = ["airTemp", "rh", "co2", "soilTemp", "moist", "ph", "ec"];
 
 export function OverviewPage() {
   const { alerts } = useFarm();

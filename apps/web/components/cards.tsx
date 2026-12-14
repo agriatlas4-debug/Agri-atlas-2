@@ -455,7 +455,7 @@ export function TrendCard() {
             pts: history[key] ?? [],
           },
         ]}
-        band={spec?.g && key !== "soilO2" ? spec.g : null}
+        band={spec?.g ?? null}
         yLabel={P[key]!.label}
       />
       <div className="tiny muted">

@@ -79,7 +79,6 @@ export function fmtRange(key: string, stageId: number): string {
   if (!spec) return "No range in spec";
   const [lo, hi] = spec.g;
   const unit = param(key).unit;
-  if (key === "soilO2") return "> 15 %";
   if (lo === 0 && hi === 0) return "0 " + unit;
   if (lo === 0) return "< " + hi + " " + unit;
   return lo + "–" + hi + " " + unit;

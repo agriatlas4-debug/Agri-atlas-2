@@ -8,7 +8,6 @@ Kept free of Flask and hardware imports so it can be unit-tested on any machine.
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
 ACTUATORS = ["fans", "dehum", "shade", "mist", "irrig", "drain", "rootcool", "acid", "alkali"]
@@ -34,6 +33,8 @@ def decide(readings: dict[str, Any], stage: int, overrides: dict[str, str] | Non
         value = readings.get(key)
         return value if value is not None else float("nan")
 
+    # Soil oxygen has no sensor in this deployment, so `drain` is never driven
+    # from a reading. It stays in ACTUATORS because the dashboard can override it.
     if g("rh") > 85:
         on("fans", "RH > 85% (late blight)")
         on("dehum", "RH > 85% (late blight)")
@@ -45,21 +46,16 @@ def decide(readings: dict[str, Any], stage: int, overrides: dict[str, str] | Non
     if stage == 3 and g("soilTemp") > 21:
         on("rootcool", "soil > 21 C, tuber initiation")
         on("shade", "soil > 21 C")
-    if g("soilO2") < 8:
-        on("drain", "soil O2 < 8%")
     if g("ph") < 5.0:
         on("alkali", "pH < 5.0")
     if g("ph") > 6.8:
         on("acid", "pH > 6.8")
 
-    soil_o2 = readings.get("soilO2")
-    try:
-        soil_o2 = float(soil_o2)  # type: ignore[arg-type]
-        soil_o2_safe = math.isfinite(soil_o2) and soil_o2 >= 8
-    except (TypeError, ValueError):
-        soil_o2 = float("nan")
-        soil_o2_safe = False
-    if g("moist") < MOIST_LOW[stage] and soil_o2_safe:
+    # Irrigation keys off soil moisture only. There is no soil-oxygen sensor,
+    # so the previous interlock (which treated an unreadable value as unsafe)
+    # would have kept `irrig` off forever; a missing moisture reading simply
+    # fails the `g()` comparison and also keeps it off.
+    if g("moist") < MOIST_LOW[stage]:
         on("irrig", f"moisture < {MOIST_LOW[stage]}% FC")
 
     for key in ACTUATORS:
@@ -70,10 +66,7 @@ def decide(readings: dict[str, Any], stage: int, overrides: dict[str, str] | Non
             A[key] = {"on": mode == "on", "why": ["Manual override: " + mode]}
         A[key]["mode"] = mode
 
-    # Hard safety interlocks cannot be bypassed by a dashboard override.
-    if not soil_o2_safe and A["irrig"]["on"]:
-        reason = "soil O2 < 8%" if math.isfinite(soil_o2) else "soil O2 reading unavailable"
-        A["irrig"] = {"on": False, "why": ["Safety interlock: " + reason], "mode": A["irrig"]["mode"]}
+    # Acid and alkali must never run together.
     if A["acid"]["on"] and A["alkali"]["on"]:
         A["acid"] = {"on": False, "why": ["Safety interlock: acid and alkali cannot run together"], "mode": A["acid"]["mode"]}
 

@@ -30,7 +30,7 @@ def test_ingest_updates_readings_and_reports_the_device(client, ingest):
 
 
 def test_ingest_returns_actuator_commands(ingest):
-    commands = ingest(readings={"airTemp": 18.0, "rh": 90.0, "soilO2": 12.0}).get_json()["commands"]
+    commands = ingest(readings={"airTemp": 18.0, "rh": 90.0}).get_json()["commands"]
     assert commands["actuators"]["fans"]["on"] is True
     assert commands["actuators"]["dehum"]["on"] is True
     assert commands["interval_s"] > 0
@@ -122,16 +122,17 @@ def test_history_endpoint_clamps_bad_hours(client):
     assert response.get_json()["hours"] == 24.0
 
 
-def test_rules_apply_the_rain_rule_and_keep_interlocks():
-    states = rules.decide({"rh": 92.0, "moist": 50.0, "soilO2": 3.0}, stage=2)
+def test_rules_drive_irrigation_from_moisture_without_a_soil_oxygen_sensor():
+    """No soilO2 hardware: moisture alone decides `irrig`."""
+    states = rules.decide({"rh": 92.0, "moist": 50.0}, stage=2)
     assert states["fans"]["on"] is True
     assert states["dehum"]["on"] is True
-    # Irrigation needs soil oxygen; 3% is unsafe, so it never turns on.
-    assert states["irrig"]["on"] is False
-    # A manual override cannot bypass the interlock either.
-    forced = rules.decide({"rh": 40.0, "soilO2": 3.0}, stage=2, overrides={"irrig": "on"})
-    assert forced["irrig"]["on"] is False
-    assert "Safety interlock" in forced["irrig"]["why"][0]
+    assert states["irrig"]["on"] is True
+    assert "moisture" in states["irrig"]["why"][0]
+    # A manual override still works, and a missing moisture reading keeps it off.
+    forced = rules.decide({"rh": 40.0}, stage=2, overrides={"irrig": "on"})
+    assert forced["irrig"]["on"] is True
+    assert rules.decide({"rh": 40.0}, stage=2)["irrig"]["on"] is False
 
 
 def test_rules_respect_manual_overrides():

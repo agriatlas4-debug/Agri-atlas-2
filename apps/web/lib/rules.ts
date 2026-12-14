@@ -93,9 +93,8 @@ export function runRules(
       on("shade", "Soil > 21 °C in tuber initiation");
     },
   );
-  rule("R5", has("soilO2") && (readings.soilO2 ?? 0) < 8, "crit", "Soil anoxia: irrigation halted, drainage engaged", () => {
-    on("drain", "Soil O₂ < 8%");
-  });
+  // (R5 soil-oxygen was removed: this deployment has no soilO2 sensor, so the
+  // rule could never fire and only kept irrigation permanently off.)
   rule("R6", has("ph") && (readings.ph ?? 0) < 5.0, "crit", "Soil pH below 5.0 (aluminium toxicity)", () => {
     on("alkali", "pH < 5.0");
   });
@@ -103,15 +102,10 @@ export function runRules(
     on("acid", "pH > 6.8");
   });
 
-  // derived: top up moisture to the stage's optimal floor unless the root zone is anoxic
+  // derived: top up moisture to the stage's optimal floor
   const moistSpec = specFor("moist", stage);
-  const anoxic = has("soilO2") && (readings.soilO2 ?? 0) < 8;
-  if (moistSpec && has("moist") && (readings.moist ?? 0) < moistSpec.g[0] && !anoxic) {
+  if (moistSpec && has("moist") && (readings.moist ?? 0) < moistSpec.g[0]) {
     on("irrig", "Moisture below " + moistSpec.g[0] + "% FC");
-  }
-  if (anoxic) {
-    actions.irrig.on = false;
-    actions.irrig.why = ["Halted: soil O₂ < 8%"];
   }
 
   // manual overrides win over automation

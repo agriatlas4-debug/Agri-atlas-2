@@ -67,7 +67,7 @@ export function AnalyticsPage() {
         </CardHeader>
         <LineChart
           series={[{ color, pts: points }]}
-          band={spec && key !== "soilO2" ? spec.g : null}
+          band={spec?.g ?? null}
           h={260}
           yLabel={P[key]?.label}
         />
