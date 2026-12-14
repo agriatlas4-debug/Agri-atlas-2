@@ -52,7 +52,7 @@ pi/camera.py                  CSI/USB capture used by the agent for photo checks
 apps/api/                     Flask API: ingest, rules, SQLite/PostgreSQL + CSV log, SSE, forecast, vision, records
 apps/api/data/                SQLite runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
 apps/api/scripts/             one-off tools (SQLite → PostgreSQL copy)
-apps/web/                     Next.js dashboard (static export, served by the API)
+apps/web/                     Next.js dashboard (static export for the Pi, normal build for Vercel)
 packages/contracts/           shared TypeScript wire contract
 data/                         training/capture scratch (setup_data.sh, vision/, forecast/, pi/capture_dataset.py)
 models/                       trained models (ready to use)
@@ -91,9 +91,10 @@ already stored, so a replay cannot duplicate rows.
 
 The pages are React components in `apps/web/src/components/pages/`, one route per
 directory under `apps/web/src/app/`, and the wire types come from
-`@agri/contracts`. `pnpm build:web` exports the static site to `apps/web/out`;
-copy it to `apps/api/static_build` and Flask serves it on the same port as the
-API, so production needs no Node runtime.
+`@agri/contracts`. `pnpm build:web` makes a normal Next build (`.next`) for
+Vercel; `pnpm build:web:static` exports the site to `apps/web/out`, which is
+copied to `apps/api/static_build` so Flask serves the dashboard on the same port
+as the API (the Pi has no Node runtime).
 
 ## Accounts and access
 

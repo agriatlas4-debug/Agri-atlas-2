@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
 
 /**
- * The dashboard is a static export: Flask serves the built HTML/CSS/JS on the
- * API host. There is no Node runtime in production.
+ * Two build targets:
+ *
+ *   pnpm build:web         normal Next build in `.next` (Vercel runs it).
+ *   pnpm build:web:static  NEXT_BUILD_TARGET=static -> HTML export in `out/`,
+ *                          copied to `apps/api/static_build` so Flask serves the
+ *                          dashboard on :8000 (the Pi has no Node runtime).
  *
  * `trailingSlash` makes each route a directory (`monitoring/index.html`), which
  * lets Flask answer both /monitoring and /monitoring/.
@@ -10,8 +14,10 @@ import type { NextConfig } from "next";
  * Tailwind runs through the Turbopack loader (Next 16's default bundler), which
  * is the setup the Next.js CSS guide documents for Tailwind v4.
  */
+const staticExport = process.env.NEXT_BUILD_TARGET === "static";
+
 const nextConfig: NextConfig = {
-  output: "export",
+  output: staticExport ? "export" : undefined,
   trailingSlash: true,
   reactStrictMode: true,
   transpilePackages: ["@agri/contracts"],

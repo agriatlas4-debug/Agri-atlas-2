@@ -12,6 +12,7 @@
     "dev:api": "python apps/api/run.py",
     "build": "turbo run build",
     "build:web": "pnpm --filter @agri/web build",
+    "build:web:static": "pnpm --filter @agri/web build:static",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "pnpm --filter @agri/contracts test",
