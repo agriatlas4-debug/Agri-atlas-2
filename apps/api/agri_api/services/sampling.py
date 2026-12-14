@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
-import os
 import threading
 import time
 from typing import Any
@@ -169,7 +168,7 @@ class Runtime:
         try:
             self.store.insert_reading(row, CSV_FIELDS)
         except Exception as exc:  # noqa: BLE001 - the CSV export is still useful
-            print(f"[ingest] SQLite insert failed ({exc})")
+            print(f"[ingest] {self.store.backend} insert failed ({exc})")
         try:
             self.settings.data_dir.mkdir(parents=True, exist_ok=True)
             path = self.settings.csv_path
@@ -180,7 +179,7 @@ class Runtime:
                     writer.writeheader()
                 writer.writerow(row)
         except OSError as exc:
-            print(f"[ingest] CSV export unavailable ({exc}); SQLite log is intact")
+            print(f"[ingest] CSV export unavailable ({exc}); the sensor log is intact")
 
     # -------------------------------------------------------------------- history
 
@@ -211,7 +210,7 @@ class Runtime:
             if rows:
                 df = usable(pd.DataFrame(rows))
         except Exception as exc:  # noqa: BLE001
-            print(f"[forecast] SQLite history unavailable ({exc}); trying CSV export")
+            print(f"[forecast] {self.store.backend} history unavailable ({exc}); trying CSV export")
         if len(df) < 13 and self.settings.csv_path.exists():
             try:
                 csv_df = pd.read_csv(self.settings.csv_path, parse_dates=["ts"])
@@ -315,7 +314,7 @@ class Runtime:
             "season": self.settings.season,
             "day": day,
             "stage": stage,
-            "database": {"path": str(self.settings.db_path), "readable": os.access(self.settings.db_path, os.R_OK)},
+            "database": self.store.describe(),
             "history_rows": self.store.reading_count(),
             "sensors": {**meta, "backend": "ingest"},
             "device": device,

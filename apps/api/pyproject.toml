@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
 ml = [
   "onnxruntime>=1.17",
   "scikit-learn==1.8.0",

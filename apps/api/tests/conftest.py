@@ -68,6 +68,9 @@ def settings(tmp_path: Path) -> Settings:
         db_path=tmp_path / "agri-test.db",
         csv_path=tmp_path / "sensor_log.csv",
         static_dir=tmp_path / "static",
+        # Tests must never reach a real PostgreSQL server, even when the
+        # developer's shell exports one for the app.
+        database_url="",
         control_token="test-token",
         ingest_token="test-ingest",
         bootstrap_invite="test-bootstrap-invite-code-9c2a",

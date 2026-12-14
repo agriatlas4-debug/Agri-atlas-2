@@ -8,7 +8,8 @@ API answers with actuator commands. Nothing here opens a serial port or a GPIO.
 
 Env vars (all optional): AGRI_PLANTING, AGRI_SEASON, AGRI_PORT, AGRI_LOG_SECONDS,
 AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN, AGRI_INGEST_TOKEN, AGRI_STALE_SECONDS,
-AGRI_CORS_ORIGINS, AGRI_START_WORKERS.
+AGRI_CORS_ORIGINS, AGRI_START_WORKERS, AGRI_DATABASE_URL (set it to use
+PostgreSQL instead of the bundled SQLite file).
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     settings = settings or Settings()
     settings.ensure_dirs()
 
-    store = Store(settings.db_path, settings.planting)
+    store = Store(settings.db_path, settings.planting, database_url=settings.database_url)
     store.migrate()
     store.seed()
 

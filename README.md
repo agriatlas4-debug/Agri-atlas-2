@@ -49,8 +49,9 @@ pi/controller.py              relay driver only (GPIO); the rules live in the AP
 pi/sensors.py                 hardware readers; unreadable channels report null
 pi/capture_dataset.py         collect labelled Kinigi photos
 pi/camera.py                  CSI/USB capture used by the agent for photo checks
-apps/api/                     Flask API: ingest, rules, SQLite + CSV log, SSE, forecast, vision, records
-apps/api/data/                runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
+apps/api/                     Flask API: ingest, rules, SQLite/PostgreSQL + CSV log, SSE, forecast, vision, records
+apps/api/data/                SQLite runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
+apps/api/scripts/             one-off tools (SQLite → PostgreSQL copy)
 apps/web/                     Next.js dashboard (static export, served by the API)
 packages/contracts/           shared TypeScript wire contract
 data/                         training/capture scratch (setup_data.sh, vision/, forecast/, pi/capture_dataset.py)
@@ -63,7 +64,7 @@ models/                       trained models (ready to use)
 Pi (edge)                         Server (apps/api)                Browser (apps/web)
 pi/agent.py  -- readings -->  POST /api/ingest
              <-- commands --  rules R1-R7 + interlocks
-                              SQLite + sensor_log.csv
+                              SQLite or PostgreSQL + sensor_log.csv
                               GET /api/stream (SSE)  -->  Next.js dashboard
 ```
 
@@ -187,7 +188,7 @@ API: `POST /api/ingest` (device frames, `X-Agri-Device-Token`), `GET /api/device
 `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`,
 and Admin-only invitation routes at `/api/auth/invites`.
 
-Enter the same `AGRI_CONTROL_TOKEN` on the Settings page to enable physical manual controls; the browser keeps it only for the current session. Controls are disabled if the token is unset. The override is stored by the API and reaches the Pi on its next ingest, so no inbound connection to the Pi is ever needed. Irrigation has a hard interlock when soil O₂ is below 8% or unavailable, and acid/alkali cannot run together. Readings are stored by the API in `apps/api/data/agri-atlas.db` and the CSV export `apps/api/data/sensor_log.csv` (that one is tracked, the DB is not).
+Enter the same `AGRI_CONTROL_TOKEN` on the Settings page to enable physical manual controls; the browser keeps it only for the current session. Controls are disabled if the token is unset. The override is stored by the API and reaches the Pi on its next ingest, so no inbound connection to the Pi is ever needed. Irrigation has a hard interlock when soil O₂ is below 8% or unavailable, and acid/alkali cannot run together. Readings are stored in `apps/api/data/agri-atlas.db` (or in PostgreSQL when `AGRI_DATABASE_URL` is set) and exported to the CSV `apps/api/data/sensor_log.csv` (that one is tracked, the database is not).
 
 Photo checks run on the Pi: the agent captures a frame, classifies it with the ONNX model and posts the label, confidence, class probabilities and JPEG to `/api/vision/result`, where they are stored. An uploaded photo is classified by the API instead. The Frame view always shows the newest stored snapshot, not a live video feed.
 
@@ -212,6 +213,56 @@ Do not commit the real tokens to the repository.
 
 Edit `pi/sensors.py` (register maps, calibration) and `RELAY_PINS` in
 `pi/controller.py` to match your wiring.
+
+## Database
+
+SQLite is the default and needs no service: `apps/api/data/agri-atlas.db`. Point
+`AGRI_DATABASE_URL` at a PostgreSQL server to move the same data into
+PostgreSQL — nothing else changes, the Pi and the dashboard keep the same API:
+
+```bash
+# production: a managed or self-hosted PostgreSQL
+export AGRI_DATABASE_URL='postgresql://agri:password@db.example.com:5432/agri'
+python apps/api/run.py           # creates the schema on first boot, then seeds defaults
+```
+
+The API picks the engine at boot: `postgres` when `AGRI_DATABASE_URL` is set,
+`sqlite` otherwise. `/api/health` reports which one answered, with the password
+stripped from the URL. Everything below applies to both:
+
+- **Schema** — `SCHEMA` (SQLite) and `SCHEMA_POSTGRES` (PostgreSQL) live side by
+  side in `apps/api/agri_api/services/store.py`; a test fails when the two drift
+  apart. Create/manage tables by starting the API, not by hand.
+- **Portability** — queries are written once with `?` placeholders. The shim in
+  `services/db.py` translates placeholders, types, generated ids (`RETURNING id`),
+  write locks and integrity errors. Add a query there, not with engine-specific
+  SQL.
+- **camelCase columns** (`airTemp`, `soilTemp`, `soilO2`) are quoted in the
+  PostgreSQL DDL so the JSON payload and CSV keep their names.
+- **Migrations** — a schema change must be added to both DDL strings. There is no
+  migration runner: new tables appear on boot, but a new column on an existing
+  table needs an `ALTER TABLE` in both engines (SQLite and PostgreSQL accept the
+  same `ALTER TABLE ... ADD COLUMN`).
+- **Moving existing rows** — copy the SQLite file into an empty PostgreSQL
+  database once, then retire it:
+
+  ```bash
+  python apps/api/scripts/migrate_sqlite_to_postgres.py \
+      --sqlite apps/api/data/agri-atlas.db --database-url "$AGRI_DATABASE_URL" --dry-run
+  # drop --dry-run to copy; safe to re-run, it skips rows that already exist
+  ```
+
+  It keeps primary keys, copies the device token in `app_config` (so the Pi does
+  not need re-pairing), moves identity sequences past the copied ids, and compares
+  row counts at the end.
+- **Connection use** — one short-lived connection per call, same as SQLite. On a
+  remote server that means a TLS handshake per request; keep the API and the
+  database on the same network, or introduce a pool before raising the sampling
+  rate.
+- **Tests** — the suite runs on SQLite. `AGRI_TEST_DATABASE_URL` (database name
+  must contain `test`) enables `apps/api/tests/test_postgres_live.py`, which
+  truncates its tables and covers ingest, ids, auth and invites against the real
+  engine.
 
 ## Retrain
 

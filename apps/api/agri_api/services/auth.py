@@ -5,16 +5,17 @@ import hashlib
 import hmac
 import re
 import secrets
-import sqlite3
 import threading
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from flask import current_app, g, jsonify, redirect, request
+from flask import g, jsonify, redirect, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from ..config import Settings
+from . import db
 from .store import Store
 
 AUTH_COOKIE = "agri_session"
@@ -52,7 +53,7 @@ def _valid_email(value: str) -> bool:
     return bool(_EMAIL.fullmatch(value))
 
 
-def _public_account(row: sqlite3.Row) -> dict[str, Any]:
+def _public_account(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": int(row["id"]),
         "user_id": int(row["user_id"]),
@@ -178,8 +179,8 @@ class AuthService:
         now = _stamp()
         try:
             with self.store.connect() as con:
-                con.execute("BEGIN IMMEDIATE")
-                account_count = int(con.execute("SELECT COUNT(*) FROM auth_accounts").fetchone()[0])
+                con.lock_for_write()
+                account_count = int(con.execute("SELECT COUNT(*) AS count FROM auth_accounts").fetchone()["count"])
                 invite_id: int | None = None
                 if account_count == 0:
                     bootstrap = self.settings.bootstrap_invite
@@ -228,19 +229,17 @@ class AuthService:
                         (name, role, email, user_id),
                     )
                 else:
-                    cursor = con.execute(
+                    user_id = con.insert_id(
                         "INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, 1)",
                         (name, role, email),
                     )
-                    user_id = int(cursor.lastrowid or 0)
 
                 password_hash = generate_password_hash(password, method="scrypt")
-                cursor = con.execute(
+                account_id = con.insert_id(
                     "INSERT INTO auth_accounts (user_id, username, email, password_hash, created_at) "
                     "VALUES (?, ?, ?, ?, ?)",
                     (user_id, username, email, password_hash, now),
                 )
-                account_id = int(cursor.lastrowid or 0)
                 if invite_id is not None:
                     updated = con.execute(
                         "UPDATE auth_invites SET used_at = ? "
@@ -249,7 +248,7 @@ class AuthService:
                     )
                     if updated.rowcount != 1:
                         raise AuthError("Invite code is invalid, expired or already used.", 400)
-        except sqlite3.IntegrityError as exc:
+        except db.INTEGRITY_ERROR as exc:
             raise AuthError("That username or email is already in use.", 409) from exc
 
         account = self.public_account(account_id)
@@ -324,7 +323,7 @@ class AuthService:
         expires = now + timedelta(days=7)
         try:
             with self.store.connect() as con:
-                con.execute("BEGIN IMMEDIATE")
+                con.lock_for_write()
                 account = con.execute(
                     "SELECT 1 FROM auth_accounts WHERE lower(email) = ? LIMIT 1",
                     (normalized_email,),
@@ -338,13 +337,12 @@ class AuthService:
                 ).fetchone()
                 if pending:
                     raise AuthError("An active invite already exists for that email.", 409)
-                cursor = con.execute(
+                invite_id = con.insert_id(
                     "INSERT INTO auth_invites (email, role, code_hash, created_by, created_at, expires_at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (normalized_email, role_name, _token_hash(code), created_by, _stamp(now), _stamp(expires)),
                 )
-                invite_id = int(cursor.lastrowid or 0)
-        except sqlite3.IntegrityError as exc:
+        except db.INTEGRITY_ERROR as exc:
             raise AuthError("An active invite already exists for that email.", 409) from exc
         return {
             "code": code,
@@ -379,9 +377,9 @@ class AuthService:
         with self.store.connect() as con:
             return int(
                 con.execute(
-                    "SELECT COUNT(*) FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
+                    "SELECT COUNT(*) AS count FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
                     "WHERE u.active = 1 AND u.role = 'Admin'"
-                ).fetchone()[0]
+                ).fetchone()["count"]
             )
 
     def is_last_admin(self, profile_id: int) -> bool:

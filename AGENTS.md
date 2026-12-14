@@ -12,7 +12,7 @@ Read `README.md` first — it documents results, retraining, and sources.
 Pi (edge)                        Server (apps/api)                Browser (apps/web)
 pi/agent.py  -- readings -->  POST /api/ingest
              <-- commands --  rules R1-R7 + interlocks
-                              SQLite + sensor_log.csv
+                              SQLite or PostgreSQL + sensor_log.csv
                               GET /api/stream (SSE)  -->  Next.js dashboard
 ```
 - The Pi has **no control rules**: `pi/agent.py` reads sensors, posts a frame and drives relays to the states the API answers with. Frames that cannot be delivered are buffered in `data/agent_queue.jsonl` and replayed; ingest is idempotent by device `ts`, so replay cannot duplicate rows.
@@ -26,11 +26,12 @@ pi/agent.py  -- readings -->  POST /api/ingest
 - Frontend: `pnpm dev:web` (dev) and `pnpm build:web` (static export → copy `apps/web/out` to `apps/api/static_build`).
 - Styling: Tailwind v4 via `@tailwindcss/turbopack` (configured in `apps/web/next.config.ts`); shadcn/ui primitives in `apps/web/src/components/ui/`; tokens bridged through `@theme inline` in `apps/web/src/app/globals.css`; preflight intentionally not imported (base.css is the reset). Add components with `pnpm dlx shadcn@latest add <name>` inside `apps/web`.
 - Tests: `python -m pytest apps/api/tests -q`, `node packages/contracts/test/contracts.test.mjs`, `pnpm typecheck`, `pnpm lint`.
+- Database: SQLite by default (`apps/api/data/agri-atlas.db`); set `AGRI_DATABASE_URL` (libpq URL) for PostgreSQL. Both DDLs (`SCHEMA`, `SCHEMA_POSTGRES`) live in `services/store.py` and a test fails if they drift. Queries use `?` placeholders and go through `services/db.py`; never write engine-specific SQL or `lastrowid`/`BEGIN IMMEDIATE` in a store method. Copy an existing SQLite database with `python apps/api/scripts/migrate_sqlite_to_postgres.py --database-url "$AGRI_DATABASE_URL"` (idempotent, `--dry-run` first).
 - Retrain: `pip install -r requirements-train.txt && ./setup_data.sh`; photo model: `python vision/train_vision.py --data <dir> --out models/vision`; forecaster: `cd forecast && python train_forecast.py --data ../apps/api/data/sensor_log.csv --faults none --out ../models/forecast`.
 - Keep trainer/runtime versions aligned: `scikit-learn==1.8.0`, `lightgbm==4.7.0` (must match the forecast bundle).
 
 ## Runtime / service
-- API: Flask app factory in `apps/api/agri_api/__init__.py`; blueprints in `api/` (`ingest`, `readings`, `actuators`, `forecast`, `vision`, farm records); pure rules in `services/rules.py`; ingest-driven `Runtime` in `services/sampling.py`; SQLite + CSV in `services/store.py`; SSE in `live.py` (`GET /api/stream`, event `readings`); static export served by `web.py`. Runtime state lives in `apps/api/data/` (`agri-atlas.db` untracked, `sensor_log.csv` tracked).
+- API: Flask app factory in `apps/api/agri_api/__init__.py`; blueprints in `api/` (`ingest`, `readings`, `actuators`, `forecast`, `vision`, farm records); pure rules in `services/rules.py`; ingest-driven `Runtime` in `services/sampling.py`; SQLite/PostgreSQL + CSV in `services/store.py` (driver shim in `services/db.py`); SSE in `live.py` (`GET /api/stream`, event `readings`); static export served by `web.py`. Runtime state lives in `apps/api/data/` (`agri-atlas.db` untracked, `sensor_log.csv` tracked) or in the database at `AGRI_DATABASE_URL`.
 - Endpoints: dashboard requests require a user session; auth uses `GET /api/auth/session`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, and Admin-only `/api/auth/invites` / `/api/auth/device-token*`. `POST /api/ingest` and `POST /api/vision/result` use the Pi's `X-Agri-Device-Token` (DB-managed token overrides `AGRI_INGEST_TOKEN` env fallback). `POST /api/actuators` uses the signed-in session (Viewer read-only).
 - Auth: the one-time `AGRI_BOOTSTRAP_INVITE` creates the first Admin; Admins issue later invites in Users. Set `AGRI_COOKIE_SECURE=1` for HTTPS. Google login/password-reset email require OAuth/SMTP configuration. `AGRI_STALE_SECONDS` (default 900) decides when the Pi counts as offline.
 - Agent env: `AGRI_API_BASE`, `AGRI_INGEST_TOKEN`, `AGRI_DEVICE_ID`, `AGRI_POST_SECONDS`, `AGRI_VISION_SECONDS`, `AGRI_FAILSAFE_SECONDS`, `AGRI_QUEUE_PATH`, plus every `AGRI_*` read by `pi/sensors.py` and `pi/camera.py`.

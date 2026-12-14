@@ -4,7 +4,8 @@
 
 Serves the API (and the exported dashboard, when apps/api/static_build exists)
 with waitress. Env vars match the previous Pi server: AGRI_PORT, AGRI_PLANTING,
-AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN.
+AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN,
+AGRI_DATABASE_URL.
 """
 from __future__ import annotations
 
@@ -18,13 +19,15 @@ from agri_api import create_app  # noqa: E402
 
 def main() -> None:
     app = create_app()
-    port = app.extensions["agri_settings"].port
+    settings = app.extensions["agri_settings"]
+    port = settings.port
+    store = app.extensions["agri_store"]
+    print(f"Agri-Atlas API on http://0.0.0.0:{port} ({store.describe()['backend']})")
     try:
         from waitress import serve
     except ImportError:
         app.run(host="0.0.0.0", port=port, threaded=True)
         return
-    print(f"Agri-Atlas API on http://0.0.0.0:{port}")
     serve(app, host="0.0.0.0", port=port, threads=16, channel_timeout=900)
 
 

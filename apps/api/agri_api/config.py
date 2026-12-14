@@ -46,6 +46,10 @@ class Settings:
 
     data_dir: Path = field(default_factory=lambda: API_ROOT / "data")
     db_path: Path = field(default_factory=lambda: API_ROOT / "data" / "agri-atlas.db")
+    # Set to a libpq URL (postgresql://user:pass@host:5432/agri) to use
+    # PostgreSQL. Empty keeps the single-file SQLite database, which is what the
+    # laptop, the tests and a standalone Pi deployment run.
+    database_url: str = os.environ.get("AGRI_DATABASE_URL", "").strip()
     csv_path: Path = field(default_factory=lambda: API_ROOT / "data" / "sensor_log.csv")
     model_dir: Path = field(default_factory=lambda: ROOT / "models")
     static_dir: Path = field(default_factory=lambda: ROOT / "apps" / "api" / "static_build")

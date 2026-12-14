@@ -9,9 +9,9 @@ from flask import Flask, current_app
 
 from .config import Settings
 from .live import LiveHub
+from .services.auth import AuthService
 from .services.sampling import Runtime
 from .services.store import Store
-from .services.auth import AuthService
 
 
 def get_settings(app: Flask | None = None) -> Settings:
