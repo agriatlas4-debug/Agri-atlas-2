@@ -3,7 +3,7 @@
    actuators and site navigation.
 
    Ported from the pre-monorepo dashboard, now the shared source for the API and
-   every page in apps/web/src.
+   every page in apps/web.
 
    Source of truth: SPEC-KINIGI-AIR-002 and Soil spec v2.0.
    Each range has:
@@ -290,7 +290,6 @@ export const PAGES: NavPage[] = [
   { key: "controls", label: "Controls", icon: "sliders", href: "/controls" },
   { key: "health", label: "Camera & plant health", icon: "cam", href: "/health" },
   { key: "stock", label: "Stock", icon: "box", href: "/stock" },
-  { key: "alerts", label: "Alerts", icon: "bell", href: "/alerts" },
   { key: "analytics", label: "Analytics", icon: "chart", href: "/analytics" },
   { key: "users", label: "Users", icon: "users", href: "/users" },
   { key: "settings", label: "Settings", icon: "gear", href: "/settings" },

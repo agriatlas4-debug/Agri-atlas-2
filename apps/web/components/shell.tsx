@@ -30,12 +30,10 @@ const BRAND_MARK = (
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const active = pageForPath(pathname);
-  const { settings, alerts, connected, device } = useFarm();
+  const { settings, connected, device } = useFarm();
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [clock, setClock] = useState("");
-
-  const count = alerts.filter((alert) => !alert.ack && alert.level !== "info").length;
 
   useEffect(() => {
     document.title = `${active.label} — Agri-Atlas`;
@@ -102,11 +100,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Icon name={page.icon} />
               <span>{page.label}</span>
-              {page.key === "alerts" ? (
-                <span className="badge" id="navBadge" hidden={!count}>
-                  {count}
-                </span>
-              ) : null}
             </Link>
           ))}
         </nav>
@@ -164,25 +157,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="hide-sm num" id="clock">
               {clock}
             </span>
-            <Link className="bell" href="/alerts" aria-label="Open alerts" prefetch={false}>
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
-              </svg>
-              <span className="badge" id="bellBadge" hidden={!count}>
-                {count}
-              </span>
-            </Link>
           </div>
         </header>
         <main className="content" id="view" tabIndex={-1}>

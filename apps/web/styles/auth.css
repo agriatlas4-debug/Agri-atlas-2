@@ -202,7 +202,6 @@
   width: 48px;
   height: 48px;
   flex: none;
-  color: #298b45;
 }
 
 .auth-brand-copy {
@@ -229,10 +228,6 @@
 .auth-visual .auth-brand-copy strong,
 .auth-visual .auth-brand-copy small {
   color: #fff;
-}
-
-.auth-visual .auth-brand-mark {
-  color: var(--auth-lime);
 }
 
 .auth-visual-content > .auth-brand {

@@ -95,9 +95,6 @@ export interface FarmContextValue {
   addUser: (user: Pick<TeamUser, "name" | "role" | "email">) => Promise<void>;
   toggleUser: (id: number, active: boolean) => Promise<void>;
   removeUser: (id: number) => Promise<void>;
-  ackAlert: (id: number) => Promise<void>;
-  ackAll: () => Promise<void>;
-  clearLog: () => Promise<void>;
   addInspection: (data: { level: Level; result: string; signs: string; note: string }) => Promise<void>;
   setOverride: (actuator: ActuatorKey, mode: ActuatorMode) => Promise<void>;
   classifyPhoto: (file: File) => Promise<void>;
@@ -533,21 +530,6 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     setUsers((prev) => prev.filter((user) => user.id !== id));
   }, []);
 
-  const ackAlert = useCallback(async (id: number) => {
-    const updated = await api.ackAlert(id);
-    setAlerts((prev) => prev.map((alert) => (alert.id === updated.id ? updated : alert)));
-  }, []);
-
-  const ackAll = useCallback(async () => {
-    await api.ackAllAlerts();
-    setAlerts((prev) => prev.map((alert) => ({ ...alert, ack: true })));
-  }, []);
-
-  const clearLog = useCallback(async () => {
-    await api.clearAlerts();
-    setAlerts([]);
-  }, []);
-
   const addInspection = useCallback(
     async (data: { level: Level; result: string; signs: string; note: string }) => {
       const created = await api.postInspection(data);
@@ -668,9 +650,6 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       addUser,
       toggleUser,
       removeUser,
-      ackAlert,
-      ackAll,
-      clearLog,
       addInspection,
       setOverride,
       classifyPhoto,
@@ -710,9 +689,6 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       addUser,
       toggleUser,
       removeUser,
-      ackAlert,
-      ackAll,
-      clearLog,
       addInspection,
       setOverride,
       classifyPhoto,

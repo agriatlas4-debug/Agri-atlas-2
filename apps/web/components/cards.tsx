@@ -533,9 +533,9 @@ export function AiCard() {
   }
   if (!ai.ok) {
     return (
-      <Card>
+      <Card className="flex min-h-36 flex-col">
         {head}
-        <p className="small m-0 text-warn">{ai.error}</p>
+        <p className="small mx-0 mb-0 mt-auto text-warn">{ai.error}</p>
       </Card>
     );
   }

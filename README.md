@@ -84,13 +84,12 @@ already stored, so a replay cannot duplicate rows.
 | `/controls` | Actuator states, manual overrides, rule set |
 | `/health` | Latest Pi snapshot, AI leaf-photo check and field assessment log |
 | `/stock` | Inventory, minimum levels and low-stock alerts |
-| `/alerts` | Out-of-range readings and the acknowledgement log |
 | `/analytics` | History, optimal-band tracking and summary statistics |
 | `/users` | Team members, roles and access state |
 | `/settings` | Farm identity, planting date, theme and data source |
 
-The pages are React components in `apps/web/src/components/pages/`, one route per
-directory under `apps/web/src/app/`, and the wire types come from
+The pages are React components in `apps/web/components/pages/`, one route per
+directory under `apps/web/app/`, and the wire types come from
 `@agri/contracts`. `pnpm build:web` makes a normal Next build (`.next`) for
 Vercel; `pnpm build:web:static` exports the site to `apps/web/out`, which is
 copied to `apps/api/static_build` so Flask serves the dashboard on the same port
@@ -123,11 +122,11 @@ and self-service password reset are unavailable; they need separate OAuth and
 email-delivery integrations.
 
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
-default) plus shadcn/ui primitives in `apps/web/src/components/ui/`
+default) plus shadcn/ui primitives in `apps/web/components/ui/`
 (`Button`, `Card`, `Badge`, `ToggleGroup`, `Table`, `Dialog`, `Input`,
 `Skeleton`, `ConfirmAction`). Two rules keep it coherent:
 
-- `apps/web/src/app/globals.css` imports Tailwind's `theme` and `utilities`
+- `apps/web/app/globals.css` imports Tailwind's `theme` and `utilities`
   layers only — **not** preflight, because `styles/base.css` is already the
   reset for this dashboard.
 - `@theme inline` maps Tailwind's colour/radius names onto the existing CSS

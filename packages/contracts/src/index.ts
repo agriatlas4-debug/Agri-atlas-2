@@ -327,7 +327,6 @@ export const PAGES = [
   { key: "controls", label: "Controls", href: "/controls" },
   { key: "health", label: "Camera & plant health", href: "/health" },
   { key: "stock", label: "Stock", href: "/stock" },
-  { key: "alerts", label: "Alerts", href: "/alerts" },
   { key: "analytics", label: "Analytics", href: "/analytics" },
   { key: "users", label: "Users", href: "/users" },
   { key: "settings", label: "Settings", href: "/settings" },

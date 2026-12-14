@@ -16,8 +16,7 @@ import {
   ReadingsBand,
   TrendCard,
 } from "@/components/cards";
-import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Icon } from "@/lib/icons";
 import { useFarm } from "@/state/farm-provider";
 
@@ -37,11 +36,6 @@ export function OverviewPage() {
             <CardTitle>
               <Icon name="bell" size={18} /> Recent alerts
             </CardTitle>
-            <CardActions>
-              <Button asChild variant="ghost" size="sm">
-                <a href="/alerts">View all</a>
-              </Button>
-            </CardActions>
           </CardHeader>
           <AlertRows list={alerts} max={4} />
         </Card>

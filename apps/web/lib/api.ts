@@ -212,14 +212,6 @@ export const fetchAlerts = () => request<AlertEvent[]>(API.alerts);
 export const postAlert = (alert: { level: string; title: string; detail: string; key: string }) =>
   request<{ ok: boolean; deduped: boolean; alert: AlertEvent | null }>(API.alerts, jsonBody(alert));
 
-export const ackAlert = (id: number) =>
-  request<AlertEvent>(`${API.alerts}/${id}`, { method: "PATCH" });
-
-export const ackAllAlerts = () =>
-  request<{ ok: boolean; acknowledged: number }>(API.alertsAckAll, { method: "POST" });
-
-export const clearAlerts = () => request<{ ok: boolean; deleted: number }>(API.alerts, { method: "DELETE" });
-
 export const fetchInspections = () => request<Inspection[]>(API.inspections);
 
 export const postInspection = (data: { level: string; result: string; signs: string; note: string }) =>
