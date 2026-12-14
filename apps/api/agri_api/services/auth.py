@@ -402,8 +402,10 @@ def register_auth_guards(app) -> None:
             return None
 
         path = request.path.rstrip("/") or "/"
-        if path in {"/api/ingest", "/api/vision/result"}:
-            # Device-token checks stay inside these handlers.
+        if path in {"/api/ingest", "/api/vision/result", "/api/health"}:
+            # Device-token checks stay inside the ingest/vision handlers.
+            # /api/health is the uptime probe (Railway, systemd, Uptime Kuma);
+            # it exposes only redacted status, so it must answer without a session.
             return None
 
         if path.startswith("/api/auth/"):

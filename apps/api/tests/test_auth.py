@@ -242,3 +242,12 @@ def test_cross_site_hosting_forces_secure_none_cookie(app, settings):
     cookie = response.headers["Set-Cookie"]
     assert "SameSite=None" in cookie
     assert "Secure" in cookie
+
+
+def test_health_is_public_for_uptime_probes(anon_client):
+    """Railway/systemd/Uptime Kuma probe /api/health without a session."""
+    response = anon_client.get("/api/health")
+    assert response.status_code == 200, response.get_json()
+    payload = response.get_json()
+    assert payload["ok"] is True
+    assert "database" in payload

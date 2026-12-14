@@ -152,6 +152,7 @@ Settings → Device token (the DB value overrides the env fallback).
 | Symptom | Cause | Fix |
 |---|---|---|
 | Build fails: `No matching distribution` | Python version has no wheel for a pin | keep `python:3.13-slim` (matches the pins) |
+| **502 `connection refused` on every path** | nothing is listening: startup crash, or the `/api/health` check returns 401 | read the deploy logs; `/api/health` is public since `7217f9a`, make sure the deployed commit includes it |
 | `/api/health` 502 after deploy | app not listening on `$PORT` | `run.py` handles `PORT`; check the deploy logs |
 | Login succeeds but session is lost | cookie dropped cross-site | `AGRI_COOKIE_SAMESITE=none` (forces `Secure`) |
 | Login 403 "origin is not allowed" | CORS list | add the exact dashboard origin |
