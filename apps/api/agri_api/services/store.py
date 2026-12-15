@@ -434,6 +434,13 @@ class Store:
                     jpeg,
                 ),
             )
+            # Frames arrive every ~10 min; keep the newest 50 blobs so the
+            # table (Postgres BYTEA in production) stays bounded. Rows carry
+            # no other history consumers, so pruning whole rows is safe.
+            con.execute(
+                "DELETE FROM vision_frames WHERE id NOT IN "
+                "(SELECT id FROM vision_frames ORDER BY id DESC LIMIT 50)"
+            )
 
     def latest_vision(self) -> dict[str, Any] | None:
         with self.connect() as con:

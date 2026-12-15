@@ -87,3 +87,20 @@ def test_uploaded_photo_is_classified_through_the_model_registry(client, runtime
     )
     assert response.status_code == 200
     assert response.get_json()["label"] == "healthy"
+
+
+def test_vision_frames_are_pruned_to_the_newest_50(store):
+    """Photo checks every ~10 min must not grow the blob table without bound."""
+    for i in range(55):
+        store.insert_vision(
+            {"t": f"2026-12-15 07:{i:02d}:00", "label": "healthy", "confidence": 0.9},
+            b"\xff\xd8\xff" + bytes([i]),
+        )
+    with store.connect() as con:
+        count = con.execute("SELECT COUNT(*) AS c FROM vision_frames").fetchone()["c"]
+        newest = con.execute(
+            "SELECT label FROM vision_frames ORDER BY id DESC LIMIT 1"
+        ).fetchone()["label"]
+    assert count == 50
+    assert newest == "healthy"
+    assert store.latest_vision_frame().endswith(bytes([54]))

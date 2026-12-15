@@ -251,8 +251,13 @@ class Agent:
         try:
             image = camera.capture_image()
             result = self._get_classifier().predict(image)
+            # Classification uses the full frame; the posted copy is display-size
+            # only (the dashboard card is ~400 px wide), keeping stored blobs
+            # and farm-uplink bytes small.
+            display = image.convert("RGB")
+            display.thumbnail((900, 900))
             buffer = io.BytesIO()
-            image.convert("RGB").save(buffer, format="JPEG", quality=85)
+            display.save(buffer, format="JPEG", quality=82)
             _post_multipart(
                 self.base,
                 "/api/vision/result",
