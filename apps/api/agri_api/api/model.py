@@ -15,6 +15,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from ..context import get_runtime, get_store
+from ..services.validation import parse_query_int
 from ..services.vision_dataset import DEFAULT_MIN_PER_CLASS, readiness_from_counts
 
 
@@ -71,13 +72,15 @@ def _training_data_payload() -> tuple[dict[str, Any], int]:
     return {"ok": True, **readiness}, 200
 
 
-def _training_images_payload() -> dict[str, Any]:
+def _training_images_payload() -> tuple[dict[str, Any], int]:
     label = (request.args.get("label") or "").strip() or None
+    if label is not None and len(label) > 120:
+        return {"ok": False, "error": "Label must be 120 characters or fewer."}, 400
     try:
-        limit = int(request.args.get("limit", "500"))
-    except (TypeError, ValueError):
-        limit = 500
-    rows = get_store().list_vision_training_images(label=label, limit=max(1, min(5000, limit)))
+        limit = parse_query_int(request.args.get("limit"), "Limit", minimum=1, maximum=5000, default=500)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}, 400
+    rows = get_store().list_vision_training_images(label=label, limit=limit)
     images: list[dict[str, Any]] = []
     for row in rows:
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
@@ -94,7 +97,7 @@ def _training_images_payload() -> dict[str, Any]:
                 "payload": {key: payload[key] for key in ("top", "probs") if key in payload},
             }
         )
-    return {"ok": True, "weak_labels": True, "images": images}
+    return {"ok": True, "weak_labels": True, "images": images}, 200
 
 
 def _make_blueprint(name: str, prefix: str) -> Blueprint:
@@ -115,7 +118,8 @@ def _make_blueprint(name: str, prefix: str) -> Blueprint:
 
     @bp.get("/training-data/images")
     def training_images() -> Any:
-        return jsonify(_training_images_payload())
+        payload, status_code = _training_images_payload()
+        return jsonify(payload), status_code
 
     return bp
 

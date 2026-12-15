@@ -49,6 +49,8 @@ def test_training_data_readiness_and_images(client, store):
     images = client.get("/api/model/training-data/images?label=late_blight").get_json()["images"]
     assert len(images) == 1
     assert images[0]["payload"] == {"top": "late_blight", "probs": {"late_blight": 0.9}}
+    assert client.get("/api/model/training-data/images?limit=nope").status_code == 400
+    assert client.get("/api/model/training-data/images?limit=0").status_code == 400
 
 
 def test_readiness_from_counts_zero_fills_targets():

@@ -16,13 +16,22 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
 
 from ..context import get_auth, get_cloudinary, get_runtime, get_store
+from ..services.validation import require_text, validate_confidence, validate_probs
 
 bp = Blueprint("vision", __name__, url_prefix="/api/vision")
+
+_EXTRA_LABELS = {"uncertain", "early_stress", "advanced_stress"}
+_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _known_labels() -> set[str]:
+    return set(get_runtime().models.vision_classes()) | _EXTRA_LABELS
 
 
 @bp.post("")
@@ -30,8 +39,13 @@ def classify_upload() -> Any:
     size = request.content_length or 0
     if not size or size > 15_000_000:
         return jsonify({"ok": False, "error": "send one image, under 15 MB"}), 400
+    mimetype = (request.mimetype or "").lower()
+    if mimetype and not mimetype.startswith("image/"):
+        return jsonify({"ok": False, "error": "send an image file"}), 400
     try:
         data = request.get_data(cache=False)
+        if not data or len(data) > 15_000_000:
+            return jsonify({"ok": False, "error": "send one image, under 15 MB"}), 400
         result = get_runtime().models.classifier().predict(io.BytesIO(data))
 
         # Keep uploaded images for later model retraining (optional Cloudinary).
@@ -67,7 +81,10 @@ def classify_upload() -> Any:
                 result["image_url"] = uploaded.get("url")
         return jsonify(result)
     except Exception as exc:  # noqa: BLE001 - reported to the dashboard
-        return jsonify({"ok": False, "error": str(exc)}), 500
+        message = str(exc)
+        if type(exc).__name__ in {"UnidentifiedImageError", "InvalidImageError"} or "cannot identify image" in message.lower():
+            return jsonify({"ok": False, "error": "send a valid image file"}), 400
+        return jsonify({"ok": False, "error": message}), 500
 
 
 @bp.post("/result")
@@ -81,41 +98,46 @@ def post_result() -> Any:
         body = request.get_json(silent=True)
         if isinstance(body, dict):
             payload = body
-    label = str(payload.get("label") or "").strip()
-    if not label:
-        return jsonify({"ok": False, "error": "result needs a label"}), 400
-
-    probs = payload.get("probs")
-    if isinstance(probs, str):
-        try:
-            probs = json.loads(probs)
-        except ValueError:
-            probs = {}
     try:
-        confidence = float(payload.get("confidence")) if payload.get("confidence") not in (None, "") else None
-    except (TypeError, ValueError):
-        confidence = None
+        label = require_text(payload.get("label"), "Label", 120)
+        if label not in _known_labels():
+            return jsonify({"ok": False, "error": "unknown leaf label"}), 400
+        if "top" in payload and payload.get("top") not in (None, ""):
+            require_text(payload.get("top"), "Top label", 120)
+
+        raw_probs = payload.get("probs")
+        if isinstance(raw_probs, str):
+            try:
+                raw_probs = json.loads(raw_probs)
+            except ValueError:
+                return jsonify({"ok": False, "error": "probs must be a JSON object"}), 400
+        probs = validate_probs(raw_probs)
+        confidence = validate_confidence(payload.get("confidence"))
+        advice = require_text(payload.get("advice"), "Advice", 2000, required=False)
+        device = require_text(payload.get("device"), "Device", 120, required=False, default="pi")
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
 
     jpeg: bytes | None = None
     upload = request.files.get("image")
     if upload is not None:
+        suffix = Path(upload.filename or "").suffix.lower()
+        mimetype = (getattr(upload, "mimetype", "") or "").lower()
+        if suffix not in _IMAGE_SUFFIXES and not mimetype.startswith("image/"):
+            return jsonify({"ok": False, "error": "image must be JPEG or PNG"}), 400
         jpeg = upload.read()
+        if not jpeg:
+            return jsonify({"ok": False, "error": "image is empty"}), 400
         if len(jpeg) > 15_000_000:
             return jsonify({"ok": False, "error": "image too large (15 MB limit)"}), 413
 
     record = get_runtime().store_vision(
-        {
-            "label": label,
-            "confidence": confidence,
-            "advice": payload.get("advice") or "",
-            "probs": probs if isinstance(probs, dict) else {},
-        },
+        {"label": label, "confidence": confidence, "advice": advice, "probs": probs},
         jpeg,
     )
 
     cloud = get_cloudinary()
     if cloud.enabled and jpeg:
-        device = str(payload.get("device") or "pi").strip()[:120] or "pi"
         uploaded = cloud.upload_image(
             jpeg,
             filename=f"pi-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}",
@@ -138,8 +160,8 @@ def post_result() -> Any:
                     "image_url": uploaded.get("url") or "",
                     "public_id": uploaded.get("public_id") or "",
                     "payload": {
-                        "advice": payload.get("advice") or "",
-                        "probs": probs if isinstance(probs, dict) else {},
+                        "advice": advice,
+                        "probs": probs,
                         "cloudinary": {k: v for k, v in uploaded.items() if k != "url"},
                     },
                 }

@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from . import db
+from .validation import require_bool, require_email, require_enum, require_iso_date, require_number, require_text
 
 LEVELS = {"info", "good", "warn", "crit"}
+USER_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS readings (
@@ -561,23 +563,24 @@ class Store:
         }
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(patch, dict):
+            raise ValueError("Settings must be an object.")
         allowed = {"farm", "manager", "planting", "rootDepth", "interval", "theme"}
+        unknown = sorted(set(patch) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown settings field(s): {', '.join(unknown)}.")
         values: dict[str, Any] = {}
         for key, value in patch.items():
-            if key not in allowed:
-                continue
-            if key == "farm" or key == "manager":
-                values[key] = str(value)[:120]
+            if key in {"farm", "manager"}:
+                values[key] = require_text(value, key.capitalize(), 120)
             elif key == "planting":
-                dt.date.fromisoformat(str(value))  # raises ValueError on bad input
-                values[key] = str(value)
+                values[key] = require_iso_date(value, "Planting date")
             elif key == "rootDepth":
-                float(value)
-                values[key] = max(0, min(80, float(value)))
+                values[key] = require_number(value, "Root zone depth", minimum=0, maximum=80)
             elif key == "interval":
-                values[key] = max(1, min(300, int(value)))
-            elif key == "theme" and value in {"auto", "light", "dark"}:
-                values[key] = value
+                values[key] = require_number(value, "Fallback refresh", minimum=1, maximum=300, integer=True)
+            elif key == "theme":
+                values[key] = require_enum(value, "Theme", {"auto", "light", "dark"})
         if values:
             with self.connect() as con:
                 con.executemany(
@@ -638,19 +641,21 @@ class Store:
         return [dict(r) for r in rows]
 
     def add_stock(self, data: dict[str, Any]) -> dict[str, Any]:
-        name = str(data.get("name", "")).strip()
-        if not name:
-            raise ValueError("Stock item needs a name")
+        if not isinstance(data, dict):
+            raise ValueError("Stock item must be an object.")
+        allowed = {"name", "cat", "qty", "unit", "min"}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown stock field(s): {', '.join(unknown)}.")
+        name = require_text(data.get("name"), "Name", 120)
+        cat = require_text(data.get("cat"), "Category", 60, required=False, default="Other")
+        qty = require_number(data.get("qty"), "Quantity", minimum=0)
+        unit = require_text(data.get("unit"), "Unit", 12)
+        minimum = require_number(data.get("min"), "Minimum", minimum=0)
         with self.connect() as con:
             item_id = con.insert_id(
                 "INSERT INTO stock_items (name, cat, qty, unit, min) VALUES (?, ?, ?, ?, ?)",
-                (
-                    name[:120],
-                    str(data.get("cat", "Other"))[:60] or "Other",
-                    max(0, float(data.get("qty", 0) or 0)),
-                    str(data.get("unit", "unit"))[:12] or "unit",
-                    max(0, float(data.get("min", 0) or 0)),
-                ),
+                (name, cat, qty, unit, minimum),
             )
         return self.stock_item(item_id)
 
@@ -662,24 +667,31 @@ class Store:
         return dict(row)
 
     def update_stock(self, item_id: int, patch: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(patch, dict):
+            raise ValueError("Stock update must be an object.")
+        allowed = {"name", "cat", "qty", "unit", "min", "delta"}
+        unknown = sorted(set(patch) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown stock field(s): {', '.join(unknown)}.")
         item = self.stock_item(item_id)
-        qty = float(item["qty"])
+        qty = require_number(item["qty"], "Quantity", minimum=0)
         if "delta" in patch:
-            qty = qty + float(patch["delta"])
+            qty = qty + require_number(patch["delta"], "Delta")
         if "qty" in patch:
-            qty = float(patch["qty"])
-        qty = max(0, round(qty, 2))
+            qty = require_number(patch["qty"], "Quantity", minimum=0)
+        qty = require_number(round(float(qty), 2), "Quantity", minimum=0)
+        name = require_text(patch["name"], "Name", 120) if "name" in patch else item["name"]
+        cat = require_text(patch["cat"], "Category", 60) if "cat" in patch else item["cat"]
+        unit = require_text(patch["unit"], "Unit", 12) if "unit" in patch else item["unit"]
+        minimum = (
+            require_number(patch["min"], "Minimum", minimum=0)
+            if "min" in patch
+            else require_number(item["min"], "Minimum", minimum=0)
+        )
         with self.connect() as con:
             con.execute(
                 "UPDATE stock_items SET name = ?, cat = ?, qty = ?, unit = ?, min = ? WHERE id = ?",
-                (
-                    str(patch.get("name", item["name"])).strip()[:120] or item["name"],
-                    str(patch.get("cat", item["cat"]))[:60] or item["cat"],
-                    qty,
-                    str(patch.get("unit", item["unit"]))[:12] or item["unit"],
-                    max(0, float(patch.get("min", item["min"]))),
-                    item_id,
-                ),
+                (name, cat, qty, unit, minimum, item_id),
             )
         return self.stock_item(item_id)
 
@@ -702,18 +714,20 @@ class Store:
         ]
 
     def add_user(self, data: dict[str, Any]) -> dict[str, Any]:
-        name = str(data.get("name", "")).strip()
-        if not name:
-            raise ValueError("User needs a name")
+        if not isinstance(data, dict):
+            raise ValueError("User must be an object.")
+        allowed = {"name", "email", "role", "active"}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown user field(s): {', '.join(unknown)}.")
+        name = require_text(data.get("name"), "Full name", 120)
+        email = require_email(data.get("email"))
+        role = require_enum(data.get("role"), "Role", USER_ROLES, default="Viewer")
+        active = require_bool(data["active"], "Active") if "active" in data else True
         with self.connect() as con:
             user_id = con.insert_id(
                 "INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, ?)",
-                (
-                    name[:120],
-                    str(data.get("role", "Viewer"))[:60] or "Viewer",
-                    str(data.get("email", ""))[:160],
-                    1 if data.get("active", True) else 0,
-                ),
+                (name, role, email, 1 if active else 0),
             )
         return self.user(user_id)
 
@@ -729,19 +743,21 @@ class Store:
         return {**dict(row), "active": bool(row["active"]), "has_account": bool(row["has_account"])}
 
     def update_user(self, user_id: int, patch: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(patch, dict):
+            raise ValueError("User update must be an object.")
+        allowed = {"name", "email", "role", "active"}
+        unknown = sorted(set(patch) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown user field(s): {', '.join(unknown)}.")
         user = self.user(user_id)
-        active = bool(patch.get("active", user["active"]))
-        email = str(patch.get("email", user["email"]))[:160].strip()
+        active = require_bool(patch["active"], "Active") if "active" in patch else bool(user["active"])
+        email = require_email(patch["email"]) if "email" in patch else str(user["email"])
+        name = require_text(patch["name"], "Full name", 120) if "name" in patch else user["name"]
+        role = require_enum(patch["role"], "Role", USER_ROLES) if "role" in patch else user["role"]
         with self.connect() as con:
             con.execute(
                 "UPDATE users SET name = ?, role = ?, email = ?, active = ? WHERE id = ?",
-                (
-                    str(patch.get("name", user["name"])).strip()[:120] or user["name"],
-                    str(patch.get("role", user["role"]))[:60] or user["role"],
-                    email,
-                    1 if active else 0,
-                    user_id,
-                ),
+                (name, role, email, 1 if active else 0, user_id),
             )
             con.execute(
                 "UPDATE auth_accounts SET email = ? WHERE user_id = ?",
@@ -774,10 +790,11 @@ class Store:
 
     def add_alert(self, level: str, title: str, detail: str, key: str, dedupe_minutes: int = 30) -> dict[str, Any] | None:
         """Insert unless the same key+level was logged recently. Returns the row, or None when deduped."""
-        level = level if level in LEVELS else "info"
-        title = str(title)[:160]
-        detail = str(detail)[:400]
-        key = str(key)[:80]
+        level = require_enum(level, "Level", LEVELS)
+        title = require_text(title, "Title", 160)
+        detail = require_text(detail, "Detail", 400, required=False)
+        key = require_text(key, "Key", 80, required=False)
+        dedupe_minutes = require_number(dedupe_minutes, "Dedupe minutes", minimum=0, integer=True)
         cutoff = _now_ms() - dedupe_minutes * 60_000
         with self.connect() as con:
             if key:
@@ -828,20 +845,20 @@ class Store:
         return [dict(r) for r in rows]
 
     def add_inspection(self, data: dict[str, Any]) -> dict[str, Any]:
-        level = data.get("level") if data.get("level") in LEVELS else "info"
-        result = str(data.get("result", "")).strip()
-        if not result:
-            raise ValueError("Inspection needs a result")
+        if not isinstance(data, dict):
+            raise ValueError("Inspection must be an object.")
+        allowed = {"level", "result", "signs", "note"}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise ValueError(f"Unknown inspection field(s): {', '.join(unknown)}.")
+        level = require_enum(data.get("level"), "Level", LEVELS, default="info")
+        result = require_text(data.get("result"), "Result", 160)
+        signs = require_text(data.get("signs"), "Signs", 500, required=False)
+        note = require_text(data.get("note"), "Note", 500, required=False)
         with self.connect() as con:
             inspection_id = con.insert_id(
                 "INSERT INTO inspections (t, level, result, signs, note) VALUES (?, ?, ?, ?, ?)",
-                (
-                    _now_ms(),
-                    level,
-                    result[:160],
-                    str(data.get("signs", ""))[:200],
-                    str(data.get("note", ""))[:400],
-                ),
+                (_now_ms(), level, result, signs, note),
             )
         with self.connect() as con:
             row = con.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()

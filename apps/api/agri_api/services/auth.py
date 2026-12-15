@@ -134,7 +134,11 @@ class AuthService:
         return account
 
     def authenticate(self, identifier: object, password: object) -> dict[str, Any] | None:
-        login = str(identifier or "").strip().lower()
+        if not isinstance(identifier, str) or not isinstance(password, str):
+            return None
+        if len(identifier) > 320 or len(password) > 1024:
+            return None
+        login = identifier.strip().lower()
         secret = str(password or "")
         with self.store.connect() as con:
             row = con.execute(
@@ -157,13 +161,31 @@ class AuthService:
         return _public_account(row)
 
     def register(self, payload: dict[str, Any]) -> dict[str, Any]:
-        first = str(payload.get("firstName", "")).strip()
-        last = str(payload.get("lastName", "")).strip()
+        labels = {
+            "firstName": "First name",
+            "lastName": "Last name",
+            "username": "Username",
+            "email": "Email",
+            "inviteCode": "Invite code",
+            "password": "Password",
+        }
+        raw: dict[str, str] = {}
+        for key, label in labels.items():
+            value = payload.get(key)
+            if value is None:
+                value = ""
+            if not isinstance(value, str):
+                raise AuthError(f"{label} must be text.")
+            raw[key] = value
+        first = raw["firstName"].strip()
+        last = raw["lastName"].strip()
+        if len(first) > 60 or len(last) > 60:
+            raise AuthError("Names must be 60 characters or fewer.")
         name = " ".join(part for part in (first, last) if part)[:120]
-        username = str(payload.get("username", "")).strip().lower()
-        email = _normal_email(payload.get("email"))
-        password = str(payload.get("password", ""))
-        code = str(payload.get("inviteCode", "")).strip()
+        username = raw["username"].strip().lower()
+        email = _normal_email(raw["email"])
+        password = raw["password"]
+        code = raw["inviteCode"].strip()
         if not first or not last:
             raise AuthError("Enter your first and last name.")
         if not _USERNAME.fullmatch(username):
@@ -310,7 +332,9 @@ class AuthService:
         Returns the raw token once; only its hash is stored. Any earlier
         outstanding reset for the same account is discarded.
         """
-        login = str(identifier or "").strip().lower()
+        if not isinstance(identifier, str):
+            return None
+        login = identifier.strip().lower()
         if not login or len(login) > 320:
             return None
         now = _now()
@@ -337,8 +361,10 @@ class AuthService:
 
     def reset_password(self, token: object, password: object) -> None:
         """Set a new password from a valid reset token and sign out every session."""
-        raw = str(token or "").strip()
-        secret = str(password or "")
+        if not isinstance(token, str) or not isinstance(password, str):
+            raise AuthError("This reset link is invalid or has expired. Request a new one.", 400)
+        raw = token.strip()
+        secret = password
         if not raw or len(raw) > 512:
             raise AuthError("This reset link is invalid or has expired. Request a new one.", 400)
         if len(secret) < 12 or len(secret) > 128:
@@ -381,8 +407,10 @@ class AuthService:
         return (request.remote_addr or "") in LOOPBACK
 
     def create_invite(self, *, email: object, role: object, created_by: int) -> dict[str, Any]:
+        if not isinstance(email, str) or not isinstance(role, str):
+            raise AuthError("Enter a valid email address and choose a valid account role.")
         normalized_email = _normal_email(email)
-        role_name = str(role or "").strip()
+        role_name = role.strip()
         if not _valid_email(normalized_email):
             raise AuthError("Enter a valid email address.")
         if role_name not in VALID_ROLES:

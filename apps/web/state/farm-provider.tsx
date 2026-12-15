@@ -11,6 +11,7 @@
    ========================================================================== */
 
 import {
+  ACTUATOR_KEYS,
   API,
   SENSOR_LIMITS,
   type ActuatorKey,
@@ -39,6 +40,7 @@ import { fmt } from "@/lib/format";
 import { emptyActuators, runRules, type RuleHit } from "@/lib/rules";
 import { classify, fmtRange, stageForDay, type Classification, type Level as SpecLevel, type Point } from "@/lib/spec";
 import { dayNow } from "@/lib/time";
+import { isoDateError } from "@/lib/validation";
 
 const RANK: Record<string, number> = { none: 0, good: 0, warn: 1, crit: 2 };
 const RULE_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"] as const;
@@ -132,6 +134,192 @@ function normalizeReadings(json: Readings | undefined): Readings {
   out.airAlert = typeof json?.airAlert === "string" ? json.airAlert.slice(0, 160) : null;
   out._meta = json?._meta;
   return out;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function finiteNumber(value: unknown, min?: number, max?: number): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(number)) return null;
+  if (min !== undefined && number < min) return null;
+  if (max !== undefined && number > max) return null;
+  return number;
+}
+
+function boundedText(value: unknown, max: number, fallback = ""): string {
+  return typeof value === "string" ? value.trim().slice(0, max) || fallback : fallback;
+}
+
+function positiveId(value: unknown): number | null {
+  const number = finiteNumber(value, 1);
+  return number !== null && Number.isInteger(number) ? number : null;
+}
+
+function normalizeSettings(value: unknown): FarmSettings {
+  const record = asRecord(value) ?? {};
+  const planting = boundedText(record.planting, 10, DEFAULT_SETTINGS.planting);
+  const rootDepth = finiteNumber(record.rootDepth, 0, 80);
+  const interval = finiteNumber(record.interval, 1, 300);
+  return {
+    farm: boundedText(record.farm, 120, DEFAULT_SETTINGS.farm),
+    manager: boundedText(record.manager, 120, DEFAULT_SETTINGS.manager),
+    planting: isoDateError(planting, "Planting date") ? DEFAULT_SETTINGS.planting : planting,
+    rootDepth: rootDepth ?? DEFAULT_SETTINGS.rootDepth,
+    interval: interval !== null && Number.isInteger(interval) ? interval : DEFAULT_SETTINGS.interval,
+    theme: record.theme === "light" || record.theme === "dark" ? record.theme : "auto",
+  };
+}
+
+function normalizeStock(value: unknown): StockItem[] {
+  if (!Array.isArray(value)) return [];
+  const out: StockItem[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = positiveId(record?.id);
+    const name = boundedText(record?.name, 120);
+    if (!record || id === null || !name) continue;
+    out.push({
+      id,
+      name,
+      cat: boundedText(record.cat, 60, "Other"),
+      qty: finiteNumber(record.qty, 0) ?? 0,
+      unit: boundedText(record.unit, 12, "unit"),
+      min: finiteNumber(record.min, 0) ?? 0,
+    });
+  }
+  return out;
+}
+
+const USER_ROLES = ["Admin", "Agronomist", "Field operator", "Viewer"] as const;
+
+function normalizeUsers(value: unknown): TeamUser[] {
+  if (!Array.isArray(value)) return [];
+  const out: TeamUser[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = positiveId(record?.id);
+    const name = boundedText(record?.name, 120);
+    if (!record || id === null || !name) continue;
+    out.push({
+      id,
+      name,
+      email: boundedText(record.email, 190),
+      role: (USER_ROLES as readonly string[]).includes(String(record.role)) ? String(record.role) : "Viewer",
+      active: record.active === true || record.active === 1,
+      has_account: record.has_account === true || record.has_account === 1,
+    });
+  }
+  return out;
+}
+
+function normalizeAlerts(value: unknown): AlertEvent[] {
+  if (!Array.isArray(value)) return [];
+  const out: AlertEvent[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = positiveId(record?.id);
+    if (!record || id === null) continue;
+    out.push({
+      id,
+      t: finiteNumber(record.t, 0) ?? 0,
+      level: (ALERT_LEVELS as readonly string[]).includes(String(record.level)) ? (String(record.level) as Level) : "info",
+      title: boundedText(record.title, 160, "Alert"),
+      detail: boundedText(record.detail, 400),
+      key: boundedText(record.key, 80),
+      ack: record.ack === true || record.ack === 1,
+    });
+  }
+  return out;
+}
+
+function normalizeInspections(value: unknown): Inspection[] {
+  if (!Array.isArray(value)) return [];
+  const out: Inspection[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = positiveId(record?.id);
+    const result = boundedText(record?.result, 160);
+    if (!record || id === null || !result) continue;
+    out.push({
+      id,
+      t: finiteNumber(record.t, 0) ?? 0,
+      level: (ALERT_LEVELS as readonly string[]).includes(String(record.level)) ? (String(record.level) as Level) : "info",
+      result,
+      signs: boundedText(record.signs, 500),
+      note: boundedText(record.note, 500),
+    });
+  }
+  return out;
+}
+
+function normalizeDevice(value: unknown): DeviceStatus | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  return {
+    name: boundedText(record.name, 64, "pi-unknown"),
+    last_seen: typeof record.last_seen === "string" ? boundedText(record.last_seen, 32, "") || null : null,
+    age_s: finiteNumber(record.age_s, 0),
+    online: record.online === true,
+    queued: Math.trunc(finiteNumber(record.queued, 0) ?? 0),
+    stale_after_s: finiteNumber(record.stale_after_s, 0) ?? 900,
+    rows: Math.trunc(finiteNumber(record.rows, 0) ?? 0),
+  };
+}
+
+function normalizeActuators(value: unknown): Actuators | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const out = {} as Actuators;
+  for (const key of ACTUATOR_KEYS) {
+    const state = asRecord(record[key]);
+    out[key] = {
+      on: state?.on === true,
+      why: Array.isArray(state?.why) ? state.why.filter((v): v is string => typeof v === "string").map((v) => v.slice(0, 160)).slice(0, 12) : [],
+      mode: state?.mode === "on" || state?.mode === "off" ? state.mode : "auto",
+    };
+  }
+  return out;
+}
+
+function normalizeProbs(value: unknown): Record<string, number> {
+  const record = asRecord(value);
+  if (!record) return {};
+  const out: Record<string, number> = {};
+  for (const [key, item] of Object.entries(record).slice(0, 32)) {
+    const prob = finiteNumber(item, 0, 1);
+    if (key.trim() && prob !== null) out[key.slice(0, 120)] = prob;
+  }
+  return out;
+}
+
+function normalizeVisionRecord(value: unknown): VisionRecord | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  return {
+    id: positiveId(record.id) ?? undefined,
+    t: boundedText(record.t, 32),
+    label: boundedText(record.label, 120, "uncertain"),
+    confidence: finiteNumber(record.confidence, 0, 1),
+    advice: boundedText(record.advice, 2000),
+    probs: normalizeProbs(record.probs),
+    has_frame: record.has_frame === true,
+  };
+}
+
+function normalizeVisionResponse(value: unknown): VisionResponse | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const label = boundedText(record.label, 120);
+  if (!label) return null;
+  return {
+    label,
+    top: boundedText(record.top, 120, label),
+    confidence: finiteNumber(record.confidence, 0, 1) ?? 0,
+    probs: normalizeProbs(record.probs),
+    advice: boundedText(record.advice, 2000),
+  };
 }
 
 function sourceMessage(readings: Readings): { ok: boolean; msg: string } {
@@ -228,8 +416,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     if (!ALERT_LEVELS.includes(level)) return;
     try {
       const result = await api.postAlert({ level, title, detail, key });
-      if (result.alert && !result.deduped) {
-        const created = result.alert;
+      const created = normalizeAlerts([result.alert])[0];
+      if (created && !result.deduped) {
         setAlerts((prev) => [created, ...prev].slice(0, 200));
       }
     } catch {
@@ -297,12 +485,13 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       setReadings(normalized);
       setLive(status);
       setHistory({ ...historyRef.current });
-      setActions(frame.actuators ?? evaluation.actions);
+      setActions(normalizeActuators(frame.actuators) ?? evaluation.actions);
       setHits(evaluation.hits);
       setDay(currentDay);
       setStage(stageId);
       setSource(sourceMessage(normalized));
-      if (frame.device) setDevice(frame.device);
+      const device = normalizeDevice(frame.device);
+      if (device) setDevice(device);
     },
     [pushAlert],
   );
@@ -412,7 +601,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         api.fetchActuators().catch(() => null),
         api.fetchDevice().catch(() => null),
       ]);
-      if (nextDevice) setDevice(nextDevice);
+      const normalizedDevice = normalizeDevice(nextDevice);
+      if (normalizedDevice) setDevice(normalizedDevice);
       const currentDay = dayNow(currentSettings.planting);
       ingest({
         type: "readings",
@@ -448,11 +638,11 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         api.fetchInspections(),
       ]);
       if (cancelled) return;
-      if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
-      if (nextStock.status === "fulfilled") setStock(nextStock.value);
-      if (nextUsers.status === "fulfilled") setUsers(nextUsers.value);
-      if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
-      if (nextInspections.status === "fulfilled") setInspections(nextInspections.value);
+      if (nextSettings.status === "fulfilled") setSettings(normalizeSettings(nextSettings.value));
+      if (nextStock.status === "fulfilled") setStock(normalizeStock(nextStock.value));
+      if (nextUsers.status === "fulfilled") setUsers(normalizeUsers(nextUsers.value));
+      if (nextAlerts.status === "fulfilled") setAlerts(normalizeAlerts(nextAlerts.value));
+      if (nextInspections.status === "fulfilled") setInspections(normalizeInspections(nextInspections.value));
       setReady(true);
       if (nextSettings.status === "rejected") {
         setSource({ ok: false, msg: "Can't reach the farm server" });
@@ -472,8 +662,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         .fetchAlerts()
         .then((incoming) =>
           setAlerts((prev) => {
-            const seen = new Set(incoming.map((a) => a.id));
-            return [...incoming, ...prev.filter((a) => !seen.has(a.id))].sort((a, b) => b.t - a.t).slice(0, 200);
+            const normalized = normalizeAlerts(incoming);
+            const seen = new Set(normalized.map((a) => a.id));
+            return [...normalized, ...prev.filter((a) => !seen.has(a.id))].sort((a, b) => b.t - a.t).slice(0, 200);
           }),
         )
         .catch(() => undefined);
@@ -488,7 +679,10 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     const loadVision = () => {
       void api
         .fetchLatestVision()
-        .then(setLatestVision)
+        .then((incoming) => {
+          const normalized = normalizeVisionRecord(incoming);
+          if (normalized) setLatestVision(normalized);
+        })
         .catch(() => undefined);
     };
     loadVision();
@@ -576,7 +770,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   /* --------------------------------------------------------------- mutations */
 
   const saveSettings = useCallback(async (patch: Partial<FarmSettings>) => {
-    const next = await api.putSettings(patch);
+    const next = normalizeSettings(await api.putSettings(patch));
     setSettings(next);
     if (patch.planting) {
       historyRef.current = {};
@@ -587,13 +781,13 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addStock = useCallback(async (item: Pick<StockItem, "name" | "cat" | "qty" | "unit" | "min">) => {
-    const created = await api.postStock(item);
-    setStock((prev) => [...prev, created]);
+    const created = normalizeStock([await api.postStock(item)])[0];
+    if (created) setStock((prev) => [...prev, created]);
   }, []);
 
   const adjustStock = useCallback(async (id: number, delta: number) => {
-    const updated = await api.patchStock(id, { delta });
-    setStock((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    const updated = normalizeStock([await api.patchStock(id, { delta })])[0];
+    if (updated) setStock((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   }, []);
 
   const removeStock = useCallback(async (id: number) => {
@@ -602,13 +796,13 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addUser = useCallback(async (user: Pick<TeamUser, "name" | "role" | "email">) => {
-    const created = await api.postUser(user);
-    setUsers((prev) => [...prev, created]);
+    const created = normalizeUsers([await api.postUser(user)])[0];
+    if (created) setUsers((prev) => [...prev, created]);
   }, []);
 
   const toggleUser = useCallback(async (id: number, active: boolean) => {
-    const updated = await api.patchUser(id, { active });
-    setUsers((prev) => prev.map((user) => (user.id === updated.id ? updated : user)));
+    const updated = normalizeUsers([await api.patchUser(id, { active })])[0];
+    if (updated) setUsers((prev) => prev.map((user) => (user.id === updated.id ? updated : user)));
   }, []);
 
   const removeUser = useCallback(async (id: number) => {
@@ -618,7 +812,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
 
   const addInspection = useCallback(
     async (data: { level: Level; result: string; signs: string; note: string }) => {
-      const created = await api.postInspection(data);
+      const created = normalizeInspections([await api.postInspection(data)])[0];
+      if (!created) return;
       setInspections((prev) => [created, ...prev].slice(0, 100));
       if (data.level === "crit" || data.level === "warn") {
         void pushAlert(data.level, "Field check: " + data.result, data.note.slice(0, 160), "insp" + created.id);
@@ -628,15 +823,16 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   );
 
   const setOverride = useCallback(async (actuator: ActuatorKey, mode: ActuatorMode) => {
-    const next = await api.setActuatorMode(actuator, mode);
-    setActions(next);
+    const next = normalizeActuators(await api.setActuatorMode(actuator, mode));
+    if (next) setActions(next);
   }, []);
 
   const classifyPhoto = useCallback(
     async (file: File) => {
       setVision({ busy: true });
       try {
-        const result = await api.classifyPhoto(file);
+        const result = normalizeVisionResponse(await api.classifyPhoto(file));
+        if (!result) throw new Error("Invalid classifier response");
         setVision({ ...result, source: "Uploaded photo", analyzedAt: Date.now() });
         void loadPlantHealth();
       } catch (error) {
@@ -655,7 +851,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       // without the operator refreshing the page.
       for (let attempt = 0; attempt < 6; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5000));
-        const next = await api.fetchLatestVision().catch(() => null);
+        const next = normalizeVisionRecord(await api.fetchLatestVision().catch(() => null));
         if (next && next.t !== before) {
           setLatestVision(next);
           void loadPlantHealth();
@@ -678,11 +874,11 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       api.fetchAlerts(),
       api.fetchInspections(),
     ]);
-    setSettings(nextSettings);
-    setStock(nextStock);
-    setUsers(nextUsers);
-    setAlerts(nextAlerts);
-    setInspections(nextInspections);
+    setSettings(normalizeSettings(nextSettings));
+    setStock(normalizeStock(nextStock));
+    setUsers(normalizeUsers(nextUsers));
+    setAlerts(normalizeAlerts(nextAlerts));
+    setInspections(normalizeInspections(nextInspections));
     historyRef.current = {};
     setHistory({});
   }, []);

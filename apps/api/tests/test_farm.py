@@ -17,13 +17,21 @@ def test_settings_reject_a_bad_planting_date(client):
     assert response.get_json()["ok"] is False
 
 
-def test_settings_ignore_unknown_and_out_of_range_values(client):
-    response = client.put("/api/settings", json={"evil": "x", "interval": 9999, "theme": "neon"})
-    assert response.status_code == 200
-    payload = response.get_json()
-    assert "evil" not in payload
-    assert payload["interval"] == 300
-    assert payload["theme"] == "auto"
+def test_settings_reject_unknown_out_of_range_and_wrong_types(client):
+    for payload in (
+        {"evil": "x"},
+        {"interval": 9999},
+        {"interval": True},
+        {"interval": 2.5},
+        {"theme": "neon"},
+        {"farm": "   "},
+        {"manager": {"name": "Jean"}},
+        {"rootDepth": -1},
+        {"rootDepth": "deep"},
+    ):
+        response = client.put("/api/settings", json=payload)
+        assert response.status_code == 400, payload
+        assert response.get_json()["ok"] is False
 
 
 def test_stock_crud(client):
@@ -37,7 +45,8 @@ def test_stock_crud(client):
     assert patched.get_json()["qty"] == 7
 
     never_negative = client.patch(f"/api/stock/{item['id']}", json={"delta": -100})
-    assert never_negative.get_json()["qty"] == 0
+    assert never_negative.status_code == 400
+    assert next(row for row in client.get("/api/stock").get_json() if row["id"] == item["id"])["qty"] == 7
 
     assert client.delete(f"/api/stock/{item['id']}").status_code == 200
     assert client.delete(f"/api/stock/{item['id']}").status_code == 404
@@ -99,6 +108,28 @@ def test_inspections_are_recorded(client):
     listed = client.get("/api/inspections").get_json()
     assert len(listed) == 1
     assert listed[0]["result"] == "Early water stress"
+
+
+def test_stock_users_alerts_and_inspections_reject_bad_input(client):
+    assert client.post("/api/stock", json={"name": "Urea", "qty": -1, "unit": "kg", "min": 0}).status_code == 400
+    assert client.post("/api/stock", json={"name": "Urea", "qty": "many", "unit": "kg", "min": 0}).status_code == 400
+    assert client.post("/api/stock", json={"name": "Urea", "qty": 1, "unit": "kg", "min": 0, "evil": 1}).status_code == 400
+    assert client.post("/api/stock", json={"name": "Urea", "qty": 1, "min": 0}).status_code == 400
+
+    assert client.post("/api/users", json={"name": "Bad Email", "role": "Viewer", "email": "not-email"}).status_code == 400
+    assert client.post("/api/users", json={"name": "Bad Role", "role": "Superuser", "email": "bad@example.rw"}).status_code == 400
+    user = client.post(
+        "/api/users", json={"name": "Toggle Me", "role": "Viewer", "email": "toggle@example.rw"}
+    ).get_json()
+    assert client.patch(f"/api/users/{user['id']}", json={"active": "false"}).status_code == 400
+
+    assert client.post("/api/alerts", json={"level": "critter", "title": "Bad level"}).status_code == 400
+    assert client.get("/api/alerts?limit=nope").status_code == 400
+    assert client.get("/api/alerts?limit=0").status_code == 400
+
+    assert client.post("/api/inspections", json={"level": "critter", "result": "Seen"}).status_code == 400
+    assert client.post("/api/inspections", json={"level": "warn", "result": "  "}).status_code == 400
+    assert client.post("/api/inspections", json={"level": "warn", "result": "Seen", "note": ["x"]}).status_code == 400
 
 
 def test_reset_reseeds_farm_records(client, store):

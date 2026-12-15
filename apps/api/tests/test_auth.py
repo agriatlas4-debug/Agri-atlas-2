@@ -428,3 +428,26 @@ def test_landing_page_is_public_for_anonymous_visitors(anon_client):
     direct = anon_client.get("/monitoring/index.html")
     assert direct.status_code == 302
     assert direct.headers["Location"] == "/sign-in/"
+
+
+def test_auth_rejects_non_string_inputs(anon_client):
+    bad_register = anon_client.post(
+        "/api/auth/register",
+        json=_registration_payload(firstName={"name": "Aline"}),
+        headers=ORIGIN,
+    )
+    assert bad_register.status_code == 400
+
+    bad_login = anon_client.post(
+        "/api/auth/login",
+        json={"identifier": ["tester"], "password": "correct-horse-battery"},
+        headers=ORIGIN,
+    )
+    assert bad_login.status_code == 401
+
+    bad_reset = anon_client.post(
+        "/api/auth/reset-password",
+        json={"token": 12345, "password": "a-long-test-password-2026"},
+        headers=ORIGIN,
+    )
+    assert bad_reset.status_code == 400

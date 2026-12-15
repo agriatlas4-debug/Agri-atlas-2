@@ -13,6 +13,8 @@ from flask import Blueprint, abort, jsonify, request
 
 from ..context import get_auth, get_runtime, get_store
 from ..services.auth import VALID_ROLES
+from ..services.store import LEVELS
+from ..services.validation import parse_query_int, require_enum, require_text
 
 bp = Blueprint("farm", __name__, url_prefix="/api")
 
@@ -59,7 +61,7 @@ def list_stock() -> Any:
 def add_stock() -> Any:
     try:
         item = get_store().add_stock(_body())
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify(item), 201
 
@@ -97,7 +99,7 @@ def add_user() -> Any:
         return jsonify({"ok": False, "error": "Unknown user role."}), 400
     try:
         user = get_store().add_user(payload)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify(user), 201
 
@@ -115,6 +117,8 @@ def patch_user(user_id: int) -> Any:
         user = get_store().update_user(user_id, payload)
     except KeyError:
         return jsonify({"ok": False, "error": "user not found"}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     except sqlite3.IntegrityError:
         return jsonify({"ok": False, "error": "That email address already has an account."}), 409
     return jsonify(user)
@@ -135,24 +139,23 @@ def delete_user(user_id: int) -> Any:
 @bp.get("/alerts")
 def list_alerts() -> Any:
     try:
-        limit = int(request.args.get("limit", "100"))
-    except ValueError:
-        limit = 100
+        limit = parse_query_int(request.args.get("limit"), "Limit", minimum=1, maximum=500, default=100)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify(get_store().alerts(limit))
 
 
 @bp.post("/alerts")
 def add_alert() -> Any:
     data = _body()
-    title = str(data.get("title", "")).strip()
-    if not title:
-        return jsonify({"ok": False, "error": "alert needs a title"}), 400
-    alert = get_store().add_alert(
-        level=str(data.get("level", "info")),
-        title=title,
-        detail=str(data.get("detail", "")),
-        key=str(data.get("key", "")),
-    )
+    try:
+        level = require_enum(data.get("level"), "Level", LEVELS, default="info")
+        title = require_text(data.get("title"), "Title", 160)
+        detail = require_text(data.get("detail"), "Detail", 400, required=False)
+        key = require_text(data.get("key"), "Key", 80, required=False)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    alert = get_store().add_alert(level=level, title=title, detail=detail, key=key)
     # A deduplicated alert is not an error: the client only needs to know it exists.
     return jsonify({"ok": True, "deduped": alert is None, "alert": alert}), 200 if alert is None else 201
 
@@ -187,7 +190,7 @@ def list_inspections() -> Any:
 def add_inspection() -> Any:
     try:
         return jsonify(get_store().add_inspection(_body())), 201
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 

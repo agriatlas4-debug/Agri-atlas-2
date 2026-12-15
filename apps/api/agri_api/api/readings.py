@@ -10,6 +10,7 @@ from typing import Any
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from ..context import get_runtime, get_settings, get_store
+from ..services.validation import parse_query_float
 
 bp = Blueprint("readings", __name__, url_prefix="/api")
 
@@ -55,9 +56,9 @@ def history() -> Any:
     """Persisted readings for the Analytics page."""
     settings = get_settings()
     try:
-        hours = max(1.0, min(float(request.args.get("hours", "24")), 24 * 30))
-    except ValueError:
-        hours = 24.0
+        hours = parse_query_float(request.args.get("hours"), "Hours", minimum=1, maximum=24 * 30, default=24.0)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     since = (dt.datetime.now() - dt.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
     rows = get_store().readings_since(settings.season, since)
     return jsonify({"ok": True, "hours": hours, "since": since, "rows": rows})

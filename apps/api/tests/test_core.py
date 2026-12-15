@@ -153,10 +153,11 @@ def test_history_endpoint_returns_logged_rows(client, ingest, settings):
     assert payload["rows"][0]["greenhouse"] == settings.season
 
 
-def test_history_endpoint_clamps_bad_hours(client):
-    response = client.get("/api/history?hours=not-a-number")
-    assert response.status_code == 200
-    assert response.get_json()["hours"] == 24.0
+def test_history_endpoint_rejects_bad_hours(client):
+    for query in ("hours=not-a-number", "hours=0", "hours=9999", "hours=nan"):
+        response = client.get(f"/api/history?{query}")
+        assert response.status_code == 400, query
+        assert response.get_json()["ok"] is False
 
 
 def test_rules_drive_irrigation_from_moisture_without_a_soil_oxygen_sensor():

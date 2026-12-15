@@ -89,6 +89,49 @@ def test_uploaded_photo_is_classified_through_the_model_registry(client, runtime
     assert response.get_json()["label"] == "healthy"
 
 
+def test_result_rejects_bad_label_confidence_probs_and_advice(client):
+    headers = {"X-Agri-Device-Token": "test-ingest"}
+    for payload in (
+        {"label": "mystery_spot", "confidence": 0.9},
+        {"label": "healthy", "confidence": 1.5},
+        {"label": "healthy", "confidence": True},
+        {"label": "healthy", "confidence": "high"},
+        {"label": "healthy", "probs": {"healthy": 2}},
+        {"label": "healthy", "probs": []},
+        {"label": "healthy", "advice": ["not", "text"]},
+    ):
+        response = client.post("/api/vision/result", json=payload, headers=headers)
+        assert response.status_code == 400, payload
+
+
+def test_result_rejects_non_image_and_empty_image(client):
+    headers = {"X-Agri-Device-Token": "test-ingest"}
+    text_file = client.post(
+        "/api/vision/result",
+        data={"label": "healthy", "image": (io.BytesIO(b"hello"), "notes.txt")},
+        content_type="multipart/form-data",
+        headers=headers,
+    )
+    assert text_file.status_code == 400
+
+    empty = client.post(
+        "/api/vision/result",
+        data={"label": "healthy", "image": (io.BytesIO(b""), "leaf.jpg")},
+        content_type="multipart/form-data",
+        headers=headers,
+    )
+    assert empty.status_code == 400
+
+
+def test_uploaded_photo_rejects_non_image_content(client, runtime, monkeypatch):
+    def fail_classifier():
+        raise AssertionError("classifier must not be called for invalid uploads")
+
+    monkeypatch.setattr(runtime.models, "classifier", fail_classifier)
+    response = client.post("/api/vision", data=b"not an image", headers={"Content-Type": "text/plain"})
+    assert response.status_code == 400
+
+
 def test_vision_frames_are_pruned_to_the_newest_50(store):
     """Photo checks every ~10 min must not grow the blob table without bound."""
     for i in range(55):

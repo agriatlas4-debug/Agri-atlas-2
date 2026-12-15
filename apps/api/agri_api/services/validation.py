@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-from typing import Any
+import re
+from typing import Any, Iterable
 
 from ..config import SENSOR_CHANNELS
 
 MAX_DEVICE_LEN = 64
 MAX_META_ITEMS = 32
 MAX_TEXT_LEN = 160
+MAX_EMAIL_LEN = 190
+_EMAIL_RE = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,190}\.[^@\s]{2,63}$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_QUERY_INT_RE = re.compile(r"^-?\d+$")
 
 _TS_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%SZ")
 
@@ -164,3 +169,150 @@ def validate_queue_count(value: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return count if count >= 0 and count < 1_000_000 else None
+
+
+# ---------------------------------------------------------------------------
+# General input validation (non-telemetry endpoints/records)
+#
+# These raise ValueError with a user-facing message. Handlers turn that into
+# HTTP 400; nothing here coerces a bad value to a plausible default.
+# ---------------------------------------------------------------------------
+
+
+def require_text(
+    value: Any,
+    label: str,
+    max_len: int,
+    *,
+    required: bool = True,
+    default: str = "",
+) -> str:
+    if value is None:
+        if required:
+            raise ValueError(f"{label} is required.")
+        return default
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be text.")
+    clean = value.strip()
+    if required and not clean:
+        raise ValueError(f"{label} is required.")
+    if len(clean) > max_len:
+        raise ValueError(f"{label} must be {max_len} characters or fewer.")
+    return clean or default
+
+
+def require_number(
+    value: Any,
+    label: str,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+    integer: bool = False,
+) -> float | int:
+    number = _finite(value)
+    if number is None:
+        raise ValueError(f"{label} must be a finite number.")
+    if integer and not number.is_integer():
+        raise ValueError(f"{label} must be a whole number.")
+    if minimum is not None and number < minimum:
+        raise ValueError(f"{label} must be at least {minimum:g}.")
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{label} must be {maximum:g} or less.")
+    return int(number) if integer else number
+
+
+def require_enum(value: Any, label: str, allowed: Iterable[str], *, default: str | None = None) -> str:
+    options = set(allowed)
+    if value is None and default is not None:
+        return default
+    if not isinstance(value, str) or value not in options:
+        raise ValueError(f"{label} must be one of: {', '.join(sorted(options))}.")
+    return value
+
+
+def require_bool(value: Any, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{label} must be true or false.")
+    return value
+
+
+def require_email(value: Any, label: str = "Email") -> str:
+    clean = require_text(value, label, MAX_EMAIL_LEN).lower()
+    if not _EMAIL_RE.fullmatch(clean):
+        raise ValueError(f"{label} must be a valid email address.")
+    return clean
+
+
+def require_iso_date(value: Any, label: str = "Date") -> str:
+    if not isinstance(value, str) or not _ISO_DATE_RE.fullmatch(value.strip()):
+        raise ValueError(f"{label} must use YYYY-MM-DD.")
+    clean = value.strip()
+    try:
+        dt.date.fromisoformat(clean)
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a valid calendar date.") from exc
+    return clean
+
+
+def parse_query_float(
+    value: Any,
+    label: str,
+    *,
+    minimum: float,
+    maximum: float,
+    default: float,
+) -> float:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a number.")
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a number.") from exc
+    if not math.isfinite(number) or number < minimum or number > maximum:
+        raise ValueError(f"{label} must be from {minimum:g} to {maximum:g}.")
+    return number
+
+
+def parse_query_int(
+    value: Any,
+    label: str,
+    *,
+    minimum: int,
+    maximum: int,
+    default: int,
+) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a whole number.")
+    raw = str(value).strip()
+    if not _QUERY_INT_RE.fullmatch(raw):
+        raise ValueError(f"{label} must be a whole number.")
+    number = int(raw)
+    if number < minimum or number > maximum:
+        raise ValueError(f"{label} must be from {minimum} to {maximum}.")
+    return number
+
+
+def validate_confidence(value: Any) -> float | None:
+    """Classifier confidence: absent is allowed, present must be 0..1."""
+    if value is None or value == "":
+        return None
+    return float(require_number(value, "Confidence", minimum=0, maximum=1))
+
+
+def validate_probs(value: Any) -> dict[str, float]:
+    """Class probabilities: a bounded dict of finite 0..1 values."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("Probs must be an object.")
+    if len(value) > 32:
+        raise ValueError("Probs has too many classes.")
+    out: dict[str, float] = {}
+    for key, item in value.items():
+        label = require_text(key, "Prob class", 120)
+        out[label] = float(require_number(item, f"Prob for {label}", minimum=0, maximum=1))
+    return out
