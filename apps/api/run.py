@@ -23,7 +23,11 @@ def main() -> None:
     # Railway/Fly inject PORT; the Pi keeps using AGRI_PORT via Settings.
     port = int(os.environ.get("PORT") or settings.port)
     store = app.extensions["agri_store"]
-    print(f"Agri-Atlas API on http://0.0.0.0:{port} ({store.describe()['backend']})")
+    where = store.describe()
+    print(f"Agri-Atlas API on http://0.0.0.0:{port} ({where['backend']})")
+    if where.get("fallback_reason"):
+        print(f"[db] AGRI_DATABASE_URL is set but unusable ({where['fallback_reason']})")
+        print(f"[db] falling back to SQLite at {where['path']} - data is local to this machine")
     try:
         from waitress import serve
     except ImportError:

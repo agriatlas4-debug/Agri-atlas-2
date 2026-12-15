@@ -56,6 +56,11 @@ class Settings:
     # PostgreSQL. Empty keeps the single-file SQLite database, which is what the
     # laptop, the tests and a standalone Pi deployment run.
     database_url: str = os.environ.get("AGRI_DATABASE_URL", "").strip()
+    # Keep running on SQLite when AGRI_DATABASE_URL is set but the server cannot
+    # be reached. Set to 0 on a hosted deploy, where a silent fallback would
+    # write to a filesystem the platform wipes on the next deploy.
+    db_fallback: bool = field(default_factory=lambda: _flag("AGRI_DB_FALLBACK", True))
+
     csv_path: Path = field(default_factory=lambda: API_ROOT / "data" / "sensor_log.csv")
     model_dir: Path = field(default_factory=lambda: ROOT / "models")
     static_dir: Path = field(default_factory=lambda: ROOT / "apps" / "api" / "static_build")

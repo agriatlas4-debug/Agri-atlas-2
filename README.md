@@ -241,8 +241,21 @@ python apps/api/run.py           # creates the schema on first boot, then seeds 
 ```
 
 The API picks the engine at boot: `postgres` when `AGRI_DATABASE_URL` is set,
-`sqlite` otherwise. `/api/health` reports which one answered, with the password
-stripped from the URL. Everything below applies to both:
+`sqlite` otherwise. If the URL is set but the server is **not reachable** (no
+local PostgreSQL running, a managed instance still booting, a wrong host), the
+API probes it once, keeps working on the SQLite file and says so — in the boot
+log and in `/api/health`:
+
+```bash
+curl -s localhost:8000/api/health | jq .database
+# {"backend":"sqlite","path":".../agri-atlas.db","readable":true,
+#  "requested":"postgres","fallback_reason":"connection refused ..."}
+```
+
+Set `AGRI_DB_FALLBACK=0` to turn that off and make an unreachable PostgreSQL a
+startup error instead; do that on a hosted deploy, where the fallback file lives
+on a filesystem the platform wipes. `/api/health` reports which engine answered,
+with the password stripped from the URL. Everything below applies to both:
 
 - **Schema** — `SCHEMA` (SQLite) and `SCHEMA_POSTGRES` (PostgreSQL) live side by
   side in `apps/api/agri_api/services/store.py`; a test fails when the two drift

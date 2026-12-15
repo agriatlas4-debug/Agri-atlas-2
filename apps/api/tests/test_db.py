@@ -8,6 +8,7 @@ engine suite is `test_postgres_live.py`, which only runs when
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 import sqlite3
 from typing import Any
@@ -15,7 +16,7 @@ from typing import Any
 import pytest
 
 from agri_api.services import db
-from agri_api.services.store import SCHEMA, SCHEMA_POSTGRES
+from agri_api.services.store import SCHEMA, SCHEMA_POSTGRES, Store
 
 # --------------------------------------------------------------------- rewriting
 
@@ -74,6 +75,53 @@ def test_backend_selection():
     assert db.backend_for("") == db.SQLITE
     assert db.backend_for("   ") == db.SQLITE
     assert db.backend_for("postgresql://h/agri") == db.POSTGRES
+
+
+# --------------------------------------------------------------------- fallback
+
+# Nothing listens on port 1, so a connection attempt is refused immediately.
+UNREACHABLE = "postgresql://agri:s3cret@127.0.0.1:1/agri"
+
+
+def test_unreachable_postgres_falls_back_to_sqlite(tmp_path):
+    store = Store(tmp_path / "fallback.db", dt.date(2026, 8, 10), database_url=UNREACHABLE)
+    assert store.backend == db.SQLITE
+    store.migrate()  # the SQLite schema still has to exist
+    info = store.describe()
+    assert info["backend"] == db.SQLITE
+    assert info["requested"] == db.POSTGRES
+    assert info["fallback_reason"]
+    assert "s3cret" not in info["fallback_reason"]
+
+
+def test_fallback_can_be_switched_off_for_hosted_deploys(tmp_path):
+    store = Store(tmp_path / "strict.db", dt.date(2026, 8, 10), database_url=UNREACHABLE, allow_fallback=False)
+    assert store.backend == db.POSTGRES
+    assert store.describe()["backend"] == db.POSTGRES
+
+
+def test_a_working_database_url_stays_on_postgres(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "probe", lambda url, timeout=3.0: "")
+    store = Store(tmp_path / "live.db", dt.date(2026, 8, 10), database_url=UNREACHABLE)
+    assert store.backend == db.POSTGRES
+    assert store.fallback_reason == ""
+    assert "fallback_reason" not in store.describe()
+
+
+def test_no_database_url_never_probes(tmp_path, monkeypatch):
+    def boom(url, timeout=3.0):
+        raise AssertionError("probe must not run when AGRI_DATABASE_URL is empty")
+
+    monkeypatch.setattr(db, "probe", boom)
+    info = Store(tmp_path / "local.db", dt.date(2026, 8, 10)).describe()
+    assert info["backend"] == db.SQLITE
+    assert "fallback_reason" not in info
+
+
+def test_unparseable_dsn_is_never_echoed():
+    """A quoted or unresolved reference may still hold a password: do not print it."""
+    assert db.redact_dsn('"${{Postgres.DATABASE_URL}}"') == "<invalid dsn>"
+    assert db.redact_dsn("postgresql://agri:pw@db/agri") == "postgresql://agri:***@db/agri"
 
 
 # ------------------------------------------------------------------------ schema

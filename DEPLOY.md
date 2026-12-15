@@ -160,6 +160,8 @@ Settings → Device token (the DB value overrides the env fallback).
 | Every page "Failed to fetch" | `NEXT_PUBLIC_API_BASE` unset | set it, redeploy Vercel |
 | `forecast: false` in health | model file missing | keep the repo root as build context |
 | Data disappears after redeploy | no database attached | `AGRI_DATABASE_URL` must point at Postgres |
+| `database.backend` says `sqlite` though the variable is set | Postgres unreachable at boot | read `database.fallback_reason` in `/api/health`; set `AGRI_DB_FALLBACK=0` to make it fatal |
+| password visible in `/api/health` | malformed DSN (quotes, unresolved `${{...}}`) | paste the reference without quotes; it now prints `<invalid dsn>` instead |
 | `no pq wrapper available` | psycopg without binary wheel | `psycopg[binary]` is in requirements |
 | SSE reconnects every second | proxy buffering | talk to Railway directly, not through Vercel rewrites |
 

@@ -49,6 +49,34 @@ def backend_for(database_url: str | None) -> str:
     return POSTGRES if (database_url or "").strip() else SQLITE
 
 
+def probe(database_url: str, timeout: float = 3.0) -> str:
+    """Try one connection; return ``""`` on success or a short reason on failure.
+
+    Used at boot to decide whether PostgreSQL is actually reachable before the
+    store commits to it. A laptop that has no server running keeps working on
+    SQLite instead of refusing to start. The message never carries the password.
+    """
+    url = (database_url or "").strip()
+    if not url:
+        return "no AGRI_DATABASE_URL"
+    if psycopg is None:
+        return "psycopg is not installed"
+    try:
+        with psycopg.connect(normalize_dsn(url), connect_timeout=max(1, int(round(timeout)))) as raw:
+            raw.execute("SELECT 1")
+    except Exception as exc:  # noqa: BLE001 - any failure means "not usable now"
+        message = str(exc).strip() or type(exc).__name__
+        try:
+            secret = urlsplit(url).password
+        except ValueError:  # a DSN so malformed urlsplit itself refuses it
+            secret = url
+        if secret:
+            message = message.replace(secret, "***")
+        message = message.replace(normalize_dsn(url), "***")
+        return message
+    return ""
+
+
 def normalize_dsn(database_url: str) -> str:
     """Make a URL libpq understands and hide it from logs.
 
@@ -69,7 +97,12 @@ def normalize_dsn(database_url: str) -> str:
 
 def redact_dsn(database_url: str) -> str:
     """`postgresql://user:***@host:5432/db` — safe for /api/health and logs."""
-    parts = urlsplit(database_url.strip())
+    parts = urlsplit((database_url or "").strip())
+    if parts.scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+        # Not a URL we recognise: a quoted value, an unresolved Railway
+        # reference or a libpq keyword string. Echoing it verbatim would print
+        # whatever password it holds, so say only that it is unusable.
+        return "<invalid dsn>"
     if parts.password is None:
         return database_url.strip()
     user = parts.username or ""

@@ -41,7 +41,13 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     settings = settings or Settings()
     settings.ensure_dirs()
 
-    store = Store(settings.db_path, settings.planting, database_url=settings.database_url)
+    store = Store(
+        settings.db_path,
+        settings.planting,
+        database_url=settings.database_url,
+        allow_fallback=settings.db_fallback,
+    )
+
     store.migrate()
     store.seed()
 

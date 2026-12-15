@@ -317,11 +317,24 @@ def _now_ms() -> int:
 
 
 class Store:
-    def __init__(self, path: Path, planting: dt.date, database_url: str = ""):
+    def __init__(self, path: Path, planting: dt.date, database_url: str = "", allow_fallback: bool = True):
         self.path = Path(path)
         self.planting = planting
-        self.database_url = (database_url or "").strip()
-        self.backend = db.backend_for(self.database_url)
+        self.requested_url = (database_url or "").strip()
+        self.database_url = self.requested_url
+        self.backend = db.backend_for(self.requested_url)
+        self.fallback_reason = ""
+        # A configured PostgreSQL that is not reachable right now (no server on a
+        # laptop, a managed instance still booting, a typo'd host) must not stop
+        # the API: probe once and keep using the SQLite file. describe() reports
+        # the fallback, so /api/health and the boot log say so instead of
+        # pretending PostgreSQL answered.
+        if self.backend == db.POSTGRES:
+            reason = db.probe(self.requested_url)
+            if reason and allow_fallback:
+                self.backend = db.SQLITE
+                self.database_url = ""
+                self.fallback_reason = reason
 
     # ------------------------------------------------------------------ plumbing
 
@@ -354,7 +367,15 @@ class Store:
         """Where the data lives, safe to print: no password, no DSN in logs."""
         if self.backend == db.POSTGRES:
             return {"backend": db.POSTGRES, "path": db.redact_dsn(self.database_url), "readable": True}
-        return {"backend": db.SQLITE, "path": str(self.path), "readable": os.access(self.path, os.R_OK)}
+        info: dict[str, Any] = {
+            "backend": db.SQLITE,
+            "path": str(self.path),
+            "readable": os.access(self.path, os.R_OK),
+        }
+        if self.fallback_reason:
+            info["requested"] = db.POSTGRES
+            info["fallback_reason"] = self.fallback_reason
+        return info
 
     # ------------------------------------------------------------------ history
 
