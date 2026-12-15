@@ -610,6 +610,18 @@ def test_reset_password_endpoint_throttles_repeated_bad_submissions(settings, mo
     assert stranger.post("/api/auth/reset-password", json=payload).status_code == 429
 
 
+def test_forgot_password_throttle_is_per_ip_not_per_account(settings, monkeypatch):
+    """A victim's email must not be lockable by requests from other IPs."""
+    application, sent = _smtp_app(settings, monkeypatch)
+    _registered_client(application)
+
+    for index in range(settings.auth_rate_limit + 2):
+        client = _throttle_client(application, remote=f"198.51.100.{20 + index}")
+        response = client.post("/api/auth/forgot-password", json={"identifier": "aline@example.rw"})
+        assert response.status_code == 200, response.get_json()
+    assert len(sent) == settings.auth_rate_limit + 2
+
+
 def test_forwarded_client_ip_is_used_only_when_proxy_depth_enabled(settings, tmp_path):
     def build(depth: int, folder: str):
         root = tmp_path / folder

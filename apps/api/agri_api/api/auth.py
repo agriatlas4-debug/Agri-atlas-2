@@ -155,6 +155,9 @@ def forgot_password() -> Any:
             503,
         )
 
+    # Only the IP is counted here: an attacker who knows someone's email must
+    # not be able to burn a victim-specific counter and block their reset.
+    # Token use is still throttled per token in /reset-password below.
     ip_key = throttle_key("reset-request-ip", _client_ip())
     if auth.login_throttle.limited(ip_key):
         return jsonify({"ok": False, "error": "Too many reset requests. Try again later."}), 429
@@ -163,10 +166,7 @@ def forgot_password() -> Any:
     except AuthError as exc:
         _record_failure(auth, ip_key)
         return jsonify({"ok": False, "error": str(exc)}), exc.status
-    email_key = throttle_key("reset-request-account", identifier)
-    if auth.login_throttle.limited(email_key):
-        return jsonify({"ok": False, "error": "Too many reset requests. Try again later."}), 429
-    _record_failure(auth, ip_key, email_key)
+    _record_failure(auth, ip_key)
 
     created = auth.create_password_reset(identifier)
     if created is not None:
