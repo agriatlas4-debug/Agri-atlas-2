@@ -3,6 +3,8 @@
 # models/forecast/forecast_bundle.joblib.
 flask>=3.1
 waitress>=3.0
+# Optional WebSocket feed (/api/ws). Installing these does nothing by itself:
+# run.py keeps waitress and the dashboard uses SSE until AGRI_WS=1 is set.
 flask-sock>=0.7
 simple-websocket>=1.0
 python-dotenv>=1.0

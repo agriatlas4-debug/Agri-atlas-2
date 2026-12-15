@@ -183,6 +183,8 @@ export interface HealthStatus {
   camera: { available: boolean; detail?: string; last_result?: VisionRecord | null };
   models: { forecast: boolean; vision: boolean };
   control: { manual_enabled: boolean };
+  /** Which live transports the API actually serves. */
+  live?: { websocket: boolean; sse: boolean };
 }
 
 /* ------------------------------------------------------------------ forecast */

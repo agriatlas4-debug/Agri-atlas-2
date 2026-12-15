@@ -3,8 +3,9 @@
     python apps/api/run.py
 
 Serves the API (and the exported dashboard, when apps/api/static_build exists).
-Uses Werkzeug's threaded server when WebSocket support is available (flask-sock),
-otherwise waitress. Env vars match the previous Pi server: AGRI_PORT,
+Serves with waitress by default. With AGRI_WS=1 the WebSocket feed (/api/ws) is
+enabled and the app runs on Werkzeug's threaded server instead, since waitress
+cannot upgrade connections. Env vars match the previous Pi server: AGRI_PORT,
 AGRI_PLANTING, AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS,
 AGRI_CONTROL_TOKEN, AGRI_DATABASE_URL.
 """
@@ -31,10 +32,10 @@ def main() -> None:
         print(f"[db] falling back to SQLite at {where['path']} - data is local to this machine")
 
     # waitress is a plain WSGI server and cannot upgrade WebSocket connections.
-    # When /api/ws is enabled (flask-sock + simple-websocket), serve with
-    # Werkzeug's threaded server so WS works; otherwise keep waitress.
+    # /api/ws is opt-in (AGRI_WS=1); only then does the server change.
     if app.extensions.get("agri_ws"):
-        print("[ws] WebSocket live feed enabled at /api/ws (serving with threaded Werkzeug)")
+        print("[ws] AGRI_WS=1: serving /api/ws with threaded Werkzeug")
+        print("[ws] keep waitress for production by leaving AGRI_WS unset; SSE carries the same frames")
         app.run(host="0.0.0.0", port=port, threaded=True)
         return
 

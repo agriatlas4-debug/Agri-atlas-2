@@ -7,7 +7,8 @@
    Live data arrives over WebSocket (`/api/ws`), falling back to SSE
    (`GET /api/stream`) and then HTTP polling. All of them are fed by the API,
    which receives frames from the Pi on `POST /api/ingest` - the browser never
-   talks to the Pi directly.
+   talks to the Pi directly. `/api/health` reports which transports the API
+   serves, so an SSE-only deployment never opens a doomed socket.
    ========================================================================== */
 
 import {
@@ -389,7 +390,22 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       };
     };
 
-    connectWs();
+    // Ask the API which transports it serves before opening a socket. With
+    // AGRI_WS unset the route is absent, and three doomed handshakes would
+    // stall the live feed before SSE starts.
+    const start = async () => {
+      const live = await api
+        .fetchHealth()
+        .then((health) => health.live)
+        .catch(() => undefined);
+      if (stopped) return;
+      if (live && live.websocket === false) {
+        startSse();
+        return;
+      }
+      connectWs();
+    };
+    void start();
 
     return () => {
       stopped = true;
