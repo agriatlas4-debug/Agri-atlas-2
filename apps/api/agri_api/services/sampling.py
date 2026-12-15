@@ -180,6 +180,14 @@ class Runtime:
                 return pd.DataFrame()
             frame = frame.copy()
             frame["ts"] = pd.to_datetime(frame["ts"])
+            # A channel with no sensor (soilO2, ph, ec) is NULL in every stored
+            # row, so pandas types that column as object and LightGBM refuses
+            # the whole frame ("pandas dtypes must be int, float or bool").
+            # Coerce every measurement column once: real values stay numbers,
+            # absent ones become NaN, which the models accept.
+            measurements = [c for c in frame.columns if c != "ts"]
+            if measurements:
+                frame[measurements] = frame[measurements].apply(pd.to_numeric, errors="coerce")
             columns = [c for c in needed if c in frame.columns]
             before = len(frame)
             frame = frame.dropna(subset=columns)

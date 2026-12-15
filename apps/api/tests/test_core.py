@@ -133,6 +133,8 @@ def test_health_reports_clock_device_and_models(client, ingest):
     assert payload["control"]["manual_enabled"] is True
     assert payload["device"]["online"] is True
     assert payload["sensors"]["backend"] == "ingest"
+    # WebSocket is opt-in (AGRI_WS=1); the default deployment serves SSE only.
+    assert payload["live"] == {"websocket": False, "sse": True}
 
 
 def test_device_goes_stale_after_the_configured_quiet_period(client, ingest, runtime):

@@ -62,6 +62,26 @@ def test_forecast_history_prefers_the_csv_when_it_holds_more_real_rows(runtime, 
     assert history["ts"].max().month == 12
 
 
+def test_forecast_history_types_absent_channels_as_float(runtime, ingest):
+    """A channel the Pi never sends is NULL in every row, so pandas types it object.
+
+    LightGBM refuses a frame that holds an object column ("pandas dtypes must be
+    int, float or bool"), which used to make /api/forecast and /api/plant-health
+    answer 503 even when real history existed.
+    """
+    for stamp in frames(5):
+        ingest(readings=SETTING, ts=stamp)
+
+    history = runtime.forecast_history()
+    assert not history.empty
+    # soilO2/ph/ec are in the schema but absent from what the Pi sends.
+    for channel in ("soilO2", "ph", "ec"):
+        assert channel in history.columns
+        assert history[channel].isna().all()
+        assert history[channel].dtype != object
+    assert [c for c in history.columns if history[c].dtype == object] == []
+
+
 def test_thirteen_ingested_frames_satisfy_the_endpoint(client, runtime, ingest, monkeypatch):
     class FakeForecaster:
         def run(self, history):

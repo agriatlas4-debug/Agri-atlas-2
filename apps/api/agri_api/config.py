@@ -43,6 +43,11 @@ class Settings:
     port: int = int(os.environ.get("AGRI_PORT", "8000"))
     log_seconds: int = int(os.environ.get("AGRI_LOG_SECONDS", "300"))
     stream_seconds: float = max(0.2, float(os.environ.get("AGRI_STREAM_SECONDS", "1")))
+    # WebSocket live feed (/api/ws). Off by default: waitress serves the API and
+    # the dashboard reads the same frames over SSE. Set AGRI_WS=1 to opt in;
+    # waitress cannot upgrade connections, so that also switches run.py to
+    # threaded Werkzeug. Keep it off on the Pi unless you accept that trade.
+    ws_enabled: bool = field(default_factory=lambda: _flag("AGRI_WS", False))
     control_token: str = os.environ.get("AGRI_CONTROL_TOKEN", "").strip()
     # Shared secret the Pi presents on POST /api/ingest. Empty = loopback only.
     ingest_token: str = os.environ.get("AGRI_INGEST_TOKEN", "").strip()

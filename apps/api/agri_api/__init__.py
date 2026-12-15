@@ -7,9 +7,9 @@ The API runs off the Pi: the Pi agent posts sensor frames to /api/ingest and the
 API answers with actuator commands. Nothing here opens a serial port or a GPIO.
 
 Env vars (all optional): AGRI_PLANTING, AGRI_SEASON, AGRI_PORT, AGRI_LOG_SECONDS,
-AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN, AGRI_INGEST_TOKEN, AGRI_STALE_SECONDS,
-AGRI_CORS_ORIGINS, AGRI_START_WORKERS, AGRI_DATABASE_URL (set it to use
-PostgreSQL instead of the bundled SQLite file).
+AGRI_STREAM_SECONDS, AGRI_WS, AGRI_CONTROL_TOKEN, AGRI_INGEST_TOKEN,
+AGRI_STALE_SECONDS, AGRI_CORS_ORIGINS, AGRI_START_WORKERS, AGRI_DATABASE_URL (set
+it to use PostgreSQL instead of the bundled SQLite file).
 """
 from __future__ import annotations
 
@@ -70,19 +70,24 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     register_blueprints(app)
     register_static(app)
 
-    # WebSocket live feed (/api/ws). Same frames as SSE, preferred by the dashboard.
-    try:
-        from flask_sock import Sock
+    # WebSocket live feed (/api/ws). Opt-in (AGRI_WS=1): waitress cannot upgrade
+    # connections, so enabling it also makes run.py serve with threaded Werkzeug.
+    # Off by default, so installing flask-sock never changes the production server.
+    app.extensions["agri_ws"] = False
+    if settings.ws_enabled:
+        try:
+            from flask_sock import Sock
 
-        from .api.readings import register_ws
+            from .api.readings import register_ws
 
-        sock = Sock()
-        sock.init_app(app)
-        register_ws(sock)
-        app.extensions["agri_ws"] = True
-    except Exception as exc:  # pragma: no cover - optional dep / server support
-        logging.getLogger(__name__).warning("WebSocket disabled: %s", exc)
-        app.extensions["agri_ws"] = False
+            sock = Sock()
+            sock.init_app(app)
+            register_ws(sock)
+            app.extensions["agri_ws"] = True
+        except Exception as exc:  # pragma: no cover - optional dep / server support
+            logging.getLogger(__name__).warning(
+                "AGRI_WS=1 but WebSocket is unavailable (%s); the dashboard uses SSE", exc
+            )
 
     register_auth_guards(app)
 
