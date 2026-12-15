@@ -138,10 +138,10 @@ export function LandingPage() {
             <Link className={HEADER_LINK} href="#roadmap">Roadmap</Link>
           </nav>
           <Link
-            href="/overview"
+            href="/sign-in"
             className="inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
           >
-            Open dashboard <ArrowRight size={15} aria-hidden="true" />
+            Sign in <ArrowRight size={15} aria-hidden="true" />
           </Link>
         </div>
       </header>
@@ -163,17 +163,17 @@ export function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                href="/overview"
+                href="/sign-in"
                 className="inline-flex items-center gap-2 rounded-full bg-lime px-6 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
               >
-                Open the live dashboard <ArrowRight size={16} aria-hidden="true" />
+                Sign in to the dashboard <ArrowRight size={16} aria-hidden="true" />
               </Link>
-              <a
-                href="#how"
-                className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3 font-semibold no-underline hover:bg-white/10"
+              <Link
+                href="/create-account"
+                className="inline-flex items-center gap-2 rounded-full border border-on-leaf/40 px-6 py-3 font-semibold no-underline hover:bg-on-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf"
               >
-                How it works
-              </a>
+                Create an account
+              </Link>
             </div>
             <dl className="mt-10 grid max-w-xl grid-cols-3 gap-4 text-center">
               <div>
@@ -393,13 +393,22 @@ export function LandingPage() {
           <h2 className="mt-4 text-3xl font-bold">See your greenhouse the way Agri-Atlas does</h2>
           <p className="mx-auto mt-3 max-w-2xl opacity-90">
             Sign in to the live dashboard — readings, camera verdicts, forecasts and controls in one place.
+            No account yet? Create one with the invite code from the farm administrator.
           </p>
-          <Link
-            href="/overview"
-            className="mt-7 inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
-          >
-            Open the dashboard <ArrowRight size={16} aria-hidden="true" />
-          </Link>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/create-account"
+              className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+            >
+              Create an account <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+            <Link
+              href="/sign-in"
+              className="inline-flex items-center gap-2 rounded-full border border-on-leaf/40 px-7 py-3 font-semibold no-underline hover:bg-on-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf"
+            >
+              Sign in
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -411,7 +420,7 @@ export function LandingPage() {
           <nav className="flex gap-5" aria-label="Footer">
             <Link className="no-underline hover:text-leaf" href="#features">Features</Link>
             <Link className="no-underline hover:text-leaf" href="#how">How it works</Link>
-            <Link className="no-underline hover:text-leaf" href="/overview">Dashboard</Link>
+            <Link className="no-underline hover:text-leaf" href="/sign-in">Sign in</Link>
           </nav>
         </div>
       </footer>
