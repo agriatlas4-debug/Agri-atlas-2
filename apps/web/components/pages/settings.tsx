@@ -7,6 +7,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -19,10 +20,12 @@ import { useEffect, useState } from "react";
 import { clearDeviceToken, fetchDeviceTokenStatus, rotateDeviceToken, type DeviceTokenStatus } from "@/lib/api";
 import { Icon } from "@/lib/icons";
 import { toast } from "@/lib/toast";
+import { isoDateError, numberError, requiredText, type Errors } from "@/lib/validation";
 import { useAuth } from "@/state/auth-provider";
 import { useFarm } from "@/state/farm-provider";
 
 type FormState = Pick<FarmSettings, "farm" | "manager" | "planting" | "rootDepth" | "theme">;
+type ValidatedField = "farm" | "manager" | "planting" | "rootDepth" | "interval";
 
 export function SettingsPage() {
   const { settings, saveSettings, readingsSample, resetFarm, source } = useFarm();
@@ -43,6 +46,7 @@ export function SettingsPage() {
   const [farmSheetOpen, setFarmSheetOpen] = useState(false);
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [errors, setErrors] = useState<Errors<ValidatedField>>({});
 
   useEffect(() => {
     setForm({
@@ -67,6 +71,30 @@ export function SettingsPage() {
   }, [isAdmin]);
 
   const commit = (patch: Partial<FarmSettings>) => {
+    const next: Errors<ValidatedField> = { ...errors };
+    const touched: ValidatedField[] = [];
+    if ("farm" in patch) {
+      touched.push("farm");
+      next.farm = requiredText(patch.farm, "Farm or block name");
+    }
+    if ("manager" in patch) {
+      touched.push("manager");
+      next.manager = requiredText(patch.manager, "Manager");
+    }
+    if ("planting" in patch) {
+      touched.push("planting");
+      next.planting = isoDateError(patch.planting ?? "", "Planting date");
+    }
+    if ("rootDepth" in patch) {
+      touched.push("rootDepth");
+      next.rootDepth = numberError(patch.rootDepth, "Root zone depth", { min: 0, max: 80 });
+    }
+    if ("interval" in patch) {
+      touched.push("interval");
+      next.interval = numberError(patch.interval, "Fallback refresh", { min: 1, max: 300, integer: true });
+    }
+    setErrors(next);
+    if (touched.some((field) => next[field])) return;
     void saveSettings(patch)
       .then(() => toast("Saved"))
       .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not save settings"));
@@ -112,24 +140,32 @@ export function SettingsPage() {
           <label className="f">
             Farm or block name{" "}
             <Input
+              id="set-farm"
               name="farm"
               icon={Sprout}
               placeholder="e.g. Kinigi greenhouse A"
               value={form.farm}
+              aria-invalid={Boolean(errors.farm)}
+              aria-describedby={errors.farm ? "set-farm-error" : undefined}
               onChange={(event) => update({ farm: event.target.value })}
               onBlur={() => commit({ farm: form.farm })}
             />
+            <FieldError id="set-farm-error">{errors.farm}</FieldError>
           </label>
           <label className="f">
             Manager{" "}
             <Input
+              id="set-manager"
               name="manager"
               icon={UserRound}
               placeholder="e.g. Jean Paul"
               value={form.manager}
+              aria-invalid={Boolean(errors.manager)}
+              aria-describedby={errors.manager ? "set-manager-error" : undefined}
               onChange={(event) => update({ manager: event.target.value })}
               onBlur={() => commit({ manager: form.manager })}
             />
+            <FieldError id="set-manager-error">{errors.manager}</FieldError>
           </label>
           <label className="f">
             Planting date (day 1){" "}
@@ -138,28 +174,36 @@ export function SettingsPage() {
               aria-label="Planting date (day 1)"
               placeholder="Select planting date"
               value={form.planting}
+              aria-invalid={Boolean(errors.planting)}
+              aria-describedby={errors.planting ? "set-planting-error" : undefined}
               onValueChange={(planting) => {
                 update({ planting });
                 commit({ planting });
               }}
             />
+            <FieldError id="set-planting-error">{errors.planting}</FieldError>
           </label>
           <label className="f">
             Root zone depth (cm){" "}
             <Input
+              id="set-rootDepth"
               name="rootDepth"
               icon={Ruler}
               placeholder="e.g. 22"
               type="number"
               min="0"
               max="80"
-              value={form.rootDepth}
+              value={Number.isFinite(form.rootDepth) ? form.rootDepth : ""}
+              aria-invalid={Boolean(errors.rootDepth)}
+              aria-describedby={errors.rootDepth ? "set-rootDepth-error" : undefined}
               onChange={(event) => {
-                const value = Number(event.target.value);
-                update({ rootDepth: value });
-                commit({ rootDepth: value });
+                const raw = event.target.value;
+                const value = Number(raw);
+                update({ rootDepth: raw === "" ? Number.NaN : value });
+                commit({ rootDepth: raw === "" ? Number.NaN : value });
               }}
             />
+            <FieldError id="set-rootDepth-error">{errors.rootDepth}</FieldError>
           </label>
           <label className="f">
             Theme{" "}
@@ -242,6 +286,7 @@ export function SettingsPage() {
           <label className="f">
             Fallback refresh every (seconds){" "}
             <Input
+              id="src-interval"
               name="interval"
               icon={Clock}
               placeholder="e.g. 3"
@@ -249,12 +294,16 @@ export function SettingsPage() {
               min="1"
               max="300"
               value={interval}
+              aria-invalid={Boolean(errors.interval)}
+              aria-describedby={errors.interval ? "src-interval-error" : undefined}
               onChange={(event) => {
-                const value = Number(event.target.value);
-                setIntervalSeconds(value);
+                const raw = event.target.value;
+                const value = raw === "" ? Number.NaN : Number(raw);
+                setIntervalSeconds(Number.isFinite(value) ? value : 0);
                 commit({ interval: value });
               }}
             />
+            <FieldError id="src-interval-error">{errors.interval}</FieldError>
           </label>
         </form>
         <p className="small muted">

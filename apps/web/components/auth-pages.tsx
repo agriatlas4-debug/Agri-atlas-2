@@ -19,8 +19,10 @@ import {
 } from "lucide-react";
 
 import { Brand } from "@/components/brand";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/state/auth-provider";
+import { emailError, passwordError, requiredText, usernameError, type Errors } from "@/lib/validation";
 
 type AuthMode = "sign-in" | "create-account";
 type FieldIconName = "person" | "mail" | "lock" | "key";
@@ -53,6 +55,7 @@ function TextField({
   inputRef,
   invalid,
   describedBy,
+  error,
   children,
 }: {
   id: string;
@@ -70,6 +73,7 @@ function TextField({
   inputRef?: React.RefObject<HTMLInputElement | null>;
   invalid?: boolean;
   describedBy?: string;
+  error?: string | null;
   children?: ReactNode;
 }) {
   return (
@@ -90,14 +94,15 @@ function TextField({
         title={title}
         minLength={minLength}
         value={value}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
+        aria-invalid={invalid || Boolean(error) || undefined}
+        aria-describedby={describedBy || (error ? `${id}-error` : undefined)}
         icon={FIELD_ICONS[icon]}
         className="auth-input-wrap"
         onChange={onChange ? (event) => onChange(event.currentTarget.value) : undefined}
       >
         {children}
       </Input>
+      <FieldError id={`${id}-error`}>{error}</FieldError>
     </div>
   );
 }
@@ -113,6 +118,7 @@ function PasswordField({
   inputRef,
   invalid,
   describedBy,
+  error,
   minLength,
 }: {
   id: string;
@@ -125,6 +131,7 @@ function PasswordField({
   inputRef?: React.RefObject<HTMLInputElement | null>;
   invalid?: boolean;
   describedBy?: string;
+  error?: string | null;
   minLength?: number;
 }) {
   const [visible, setVisible] = useState(false);
@@ -144,6 +151,7 @@ function PasswordField({
       inputRef={inputRef}
       invalid={invalid}
       describedBy={describedBy}
+      error={error}
     >
       <button
         className="auth-eye"
@@ -263,15 +271,33 @@ function SignInForm() {
   const [notice, setNotice] = useState("");
   const [noticeError, setNoticeError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Errors<"username" | "password">>({});
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice("");
     setNoticeError(false);
-    setBusy(true);
     const formData = new FormData(event.currentTarget);
+    const username = String(formData.get("username") ?? "").trim();
+    const password = String(formData.get("password") ?? "");
+    const next: Errors<"username" | "password"> = {
+      username: requiredText(username, "Username or email", 190),
+      password: requiredText(password, "Password", 128),
+    };
+    setErrors(next);
+    if (next.username) {
+      usernameRef.current?.focus();
+      return;
+    }
+    if (next.password) {
+      passwordRef.current?.focus();
+      return;
+    }
+    setBusy(true);
     try {
-      await signIn(String(formData.get("username") ?? ""), String(formData.get("password") ?? ""));
+      await signIn(username, password);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not sign in.");
       setNoticeError(true);
@@ -289,7 +315,7 @@ function SignInForm() {
           <p>Sign in to continue monitoring your greenhouse.</p>
         </header>
 
-        <form className="auth-form auth-form--sign-in" autoComplete="off" onSubmit={submit}>
+        <form className="auth-form auth-form--sign-in" autoComplete="off" noValidate onSubmit={submit}>
           <TextField
             id="username"
             label="Username or email"
@@ -297,6 +323,9 @@ function SignInForm() {
             placeholder="Enter your username or email"
             autoComplete="off"
             required
+            inputRef={usernameRef}
+            error={errors.username}
+            onChange={() => setErrors((current) => ({ ...current, username: undefined }))}
           />
           <div className="auth-password-group">
             <PasswordField
@@ -305,6 +334,9 @@ function SignInForm() {
               placeholder="Enter your password"
               autoComplete="off"
               required
+              inputRef={passwordRef}
+              error={errors.password}
+              onChange={() => setErrors((current) => ({ ...current, password: undefined }))}
             />
             <Link className="auth-text-button auth-forgot" href="/forgot-password">
               Forgot password?
@@ -349,12 +381,27 @@ function CreateAccountForm() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Errors<"first-name" | "last-name" | "new-username" | "email" | "invite-code" | "new-password">>({});
   const confirmRef = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice("");
     const formData = new FormData(event.currentTarget);
+    const next: typeof errors = {
+      "first-name": requiredText(formData.get("first-name"), "First name"),
+      "last-name": requiredText(formData.get("last-name"), "Last name"),
+      "new-username": usernameError(formData.get("new-username")),
+      email: emailError(formData.get("email")),
+      "invite-code": requiredText(formData.get("invite-code"), "Invite code", 256),
+      "new-password": passwordError(password),
+    };
+    setErrors(next);
+    const firstInvalid = Object.keys(next).find((key) => next[key as keyof typeof next]);
+    if (firstInvalid) {
+      event.currentTarget.querySelector<HTMLElement>(`[name="${CSS.escape(firstInvalid)}"]`)?.focus();
+      return;
+    }
 
     if (password !== confirmPassword) {
       setFormError("Passwords do not match. Check both fields and try again.");
@@ -366,11 +413,11 @@ function CreateAccountForm() {
     setBusy(true);
     try {
       await register({
-        firstName: String(formData.get("first-name") ?? ""),
-        lastName: String(formData.get("last-name") ?? ""),
-        username: String(formData.get("new-username") ?? ""),
-        email: String(formData.get("email") ?? ""),
-        inviteCode: String(formData.get("invite-code") ?? ""),
+        firstName: String(formData.get("first-name") ?? "").trim(),
+        lastName: String(formData.get("last-name") ?? "").trim(),
+        username: String(formData.get("new-username") ?? "").trim(),
+        email: String(formData.get("email") ?? "").trim(),
+        inviteCode: String(formData.get("invite-code") ?? "").trim(),
         password,
       });
     } catch (error) {
@@ -389,7 +436,7 @@ function CreateAccountForm() {
           <p>Join your greenhouse workspace with an invitation from your administrator.</p>
         </header>
 
-        <form className="auth-form auth-form--create" onSubmit={submit}>
+        <form className="auth-form auth-form--create" noValidate onSubmit={submit}>
           <div className="auth-field-grid">
             <TextField
               id="first-name"
@@ -398,6 +445,8 @@ function CreateAccountForm() {
               placeholder="Enter your first name"
               autoComplete="given-name"
               required
+              error={errors["first-name"]}
+              onChange={() => setErrors((current) => ({ ...current, "first-name": undefined }))}
             />
             <TextField
               id="last-name"
@@ -406,6 +455,8 @@ function CreateAccountForm() {
               placeholder="Enter your last name"
               autoComplete="family-name"
               required
+              error={errors["last-name"]}
+              onChange={() => setErrors((current) => ({ ...current, "last-name": undefined }))}
             />
             <TextField
               id="new-username"
@@ -417,6 +468,8 @@ function CreateAccountForm() {
               title="Use 3–24 letters, numbers, dots, underscores or hyphens."
               minLength={3}
               required
+              error={errors["new-username"]}
+              onChange={() => setErrors((current) => ({ ...current, "new-username": undefined }))}
             />
             <TextField
               id="email"
@@ -426,6 +479,8 @@ function CreateAccountForm() {
               placeholder="name@example.com"
               autoComplete="email"
               required
+              error={errors.email}
+              onChange={() => setErrors((current) => ({ ...current, email: undefined }))}
             />
             <TextField
               id="invite-code"
@@ -434,6 +489,8 @@ function CreateAccountForm() {
               placeholder="Enter your invite code"
               autoComplete="off"
               required
+              error={errors["invite-code"]}
+              onChange={() => setErrors((current) => ({ ...current, "invite-code": undefined }))}
             />
             <PasswordField
               id="new-password"
@@ -443,9 +500,11 @@ function CreateAccountForm() {
               required
               minLength={12}
               value={password}
+              error={errors["new-password"]}
               onChange={(value) => {
                 setPassword(value);
                 setFormError("");
+                setErrors((current) => ({ ...current, "new-password": undefined }));
               }}
             />
             <PasswordField
@@ -525,15 +584,20 @@ export function ForgotPasswordPage() {
   const [notice, setNotice] = useState("");
   const [noticeError, setNoticeError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [identifierError, setIdentifierError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice("");
     setNoticeError(false);
-    setBusy(true);
     const formData = new FormData(event.currentTarget);
+    const identifier = String(formData.get("identifier") ?? "").trim();
+    const message = requiredText(identifier, "Username or email", 190);
+    setIdentifierError(message ?? "");
+    if (message) return;
+    setBusy(true);
     try {
-      setNotice(await forgotPassword(String(formData.get("identifier") ?? "")));
+      setNotice(await forgotPassword(identifier));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not send the reset link.");
       setNoticeError(true);
@@ -553,7 +617,7 @@ export function ForgotPasswordPage() {
               <h1 id="forgot-password-title">Forgot your password?</h1>
               <p>Enter the username or email on your account and we will email you a reset link.</p>
             </header>
-            <form className="auth-form auth-form--sign-in" autoComplete="off" onSubmit={submit}>
+            <form className="auth-form auth-form--sign-in" autoComplete="off" noValidate onSubmit={submit}>
               <TextField
                 id="identifier"
                 label="Username or email"
@@ -561,6 +625,8 @@ export function ForgotPasswordPage() {
                 placeholder="Enter your username or email"
                 autoComplete="username"
                 required
+                error={identifierError}
+                onChange={() => setIdentifierError("")}
               />
               <Notice error={noticeError}>{notice}</Notice>
               <button className="auth-primary" type="submit" disabled={busy} aria-busy={busy}>
@@ -604,6 +670,9 @@ export function ResetPasswordPage() {
     setNotice("");
     setNoticeError(false);
     if (!token) return;
+    const message = passwordError(password);
+    setFormError(message ?? "");
+    if (message) return;
     if (password !== confirmPassword) {
       setFormError("Passwords do not match. Check both fields and try again.");
       confirmRef.current?.focus();
@@ -649,7 +718,7 @@ export function ResetPasswordPage() {
                 </Link>
               </div>
             ) : (
-              <form className="auth-form auth-form--sign-in" onSubmit={submit}>
+              <form className="auth-form auth-form--sign-in" noValidate onSubmit={submit}>
                 <PasswordField
                   id="reset-new-password"
                   label="New password"

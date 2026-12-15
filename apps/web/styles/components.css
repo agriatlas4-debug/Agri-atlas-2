@@ -257,6 +257,19 @@ label.f {
   box-shadow: 0 0 0 3px var(--field-ring);
 }
 
+/* Validation state: still the same box, only the border changes. */
+.field[aria-invalid="true"],
+.field:has([aria-invalid="true"]) {
+  border-color: var(--crit);
+}
+
+.field-error {
+  color: var(--crit);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
 /* With a leading icon: the box stays .field, the input inside goes bare so the
    whole thing still reads as one control — the shape the sign-in fields use. */
 .field--icon {

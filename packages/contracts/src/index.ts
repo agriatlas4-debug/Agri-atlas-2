@@ -28,6 +28,24 @@ export const SENSOR_CHANNELS = [
 
 export type SensorChannel = (typeof SENSOR_CHANNELS)[number];
 
+/** Plausible ranges used by both the API and dashboard to reject bad readings. */
+export const SENSOR_LIMITS: Record<SensorChannel, readonly [number, number]> = {
+  airTemp: [-40, 70],
+  rh: [0, 100],
+  co2: [0, 10000],
+  o2: [0, 30],
+  nh3: [0, 500],
+  gas: [0, 20000],
+  soilTemp: [-20, 80],
+  moist: [0, 100],
+  ph: [0, 14],
+  ec: [0, 100],
+  soilO2: [0, 30],
+  n: [0, 10000],
+  p: [0, 10000],
+  k: [0, 10000],
+};
+
 /** Channels the fitted probe cannot measure at all (JXBS-3001-NPK-RS). */
 export const NOT_MEASURED_CHANNELS = [
   "o2",
@@ -71,6 +89,10 @@ export type Actuators = Record<ActuatorKey, ActuatorState>;
 export interface ReadingsMeta {
   missing_channels?: string[];
   not_measured_channels?: string[];
+  /** Channels sent with a bad or out-of-range value; reported as null. */
+  invalid_channels?: string[];
+  /** Unknown channels dropped before storage. */
+  ignored_channels?: string[];
   soil_probe_connected?: boolean;
   dht11_connected?: boolean;
   mq135_analog_connected?: boolean;

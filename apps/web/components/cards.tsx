@@ -17,6 +17,7 @@ import { Icon } from "@/lib/icons";
 import { visionFrameUrl } from "@/lib/api";
 import { LineChart } from "@/lib/chart";
 import { fmtRange, specFor, stageForDay, type Level } from "@/lib/spec";
+import { toast } from "@/lib/toast";
 import { dayNow, stageNow } from "@/lib/time";
 import { useFarm } from "@/state/farm-provider";
 import { cn } from "@/lib/utils";
@@ -661,7 +662,12 @@ export function PhotoCard() {
               hidden
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) void classifyPhoto(file);
+                if (file) {
+                  if (!file.type.startsWith("image/")) toast("Choose an image file (JPEG or PNG).");
+                  else if (file.size > 15_000_000) toast("That photo is too large. Choose one under 15 MB.");
+                  else if (file.size === 0) toast("That file is empty. Choose another photo.");
+                  else void classifyPhoto(file);
+                }
                 event.target.value = "";
               }}
             />

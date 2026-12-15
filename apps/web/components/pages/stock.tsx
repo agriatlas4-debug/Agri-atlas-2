@@ -11,11 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { Icon } from "@/lib/icons";
 import { toast } from "@/lib/toast";
+import { focusFirstError, numberError, requiredText, type Errors } from "@/lib/validation";
 import { useFarm } from "@/state/farm-provider";
 
 /** Stock categories, in the order the form has always offered them. */
@@ -25,29 +27,35 @@ export function StockPage() {
   const { stock, addStock, adjustStock, removeStock } = useFarm();
   const formRef = useRef<HTMLFormElement>(null);
   const [cat, setCat] = useState<string>("Seed");
+  const [errors, setErrors] = useState<Errors<"name" | "unit" | "qty" | "min">>({});
   const lowCount = stock.filter((i) => i.qty < i.min).length;
 
   const submit = () => {
     const form = formRef.current;
     if (!form) return;
-    const fields = form.elements;
-    const nameInput = fields.namedItem("name") as HTMLInputElement | null;
-    const name = nameInput?.value.trim() ?? "";
-    if (!name) {
-      nameInput?.focus();
+    const data = new FormData(form);
+    const next: Errors<"name" | "unit" | "qty" | "min"> = {
+      name: requiredText(data.get("name"), "Name"),
+      unit: requiredText(data.get("unit"), "Unit", 20),
+      qty: numberError(data.get("qty"), "Quantity", { min: 0 }),
+      min: numberError(data.get("min"), "Minimum", { min: 0 }),
+    };
+    setErrors(next);
+    if (Object.values(next).some(Boolean)) {
+      focusFirstError(form, next);
       return;
     }
-    const data = new FormData(form);
     void addStock({
-      name,
+      name: String(data.get("name") ?? "").trim(),
       cat,
-      unit: String(data.get("unit") ?? "").trim() || "unit",
-      qty: Number(data.get("qty") ?? 0) || 0,
-      min: Number(data.get("min") ?? 0) || 0,
+      unit: String(data.get("unit") ?? "").trim(),
+      qty: Number(data.get("qty")),
+      min: Number(data.get("min")),
     })
       .then(() => {
         form.reset();
         setCat("Seed");
+        setErrors({});
         toast("Item added");
       })
       .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not add item"));
@@ -138,6 +146,7 @@ export function StockPage() {
         <form
           id="stockForm"
           className="grid g-3"
+          noValidate
           ref={formRef}
           onSubmit={(event) => {
             event.preventDefault();
@@ -145,7 +154,18 @@ export function StockPage() {
           }}
         >
           <label className="f">
-            Name <Input name="name" required icon={Package} placeholder="e.g. Urea 46-0-0" />
+            Name{" "}
+            <Input
+              id="stock-name"
+              name="name"
+              required
+              icon={Package}
+              placeholder="e.g. Urea 46-0-0"
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? "stock-name-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, name: undefined }))}
+            />
+            <FieldError id="stock-name-error">{errors.name}</FieldError>
           </label>
           <label className="f">
             Category{" "}
@@ -163,13 +183,52 @@ export function StockPage() {
             </Select>
           </label>
           <label className="f">
-            Unit <Input name="unit" icon={Scale} placeholder="e.g. kg" defaultValue="kg" />
+            Unit{" "}
+            <Input
+              id="stock-unit"
+              name="unit"
+              icon={Scale}
+              placeholder="e.g. kg"
+              defaultValue="kg"
+              aria-invalid={Boolean(errors.unit)}
+              aria-describedby={errors.unit ? "stock-unit-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, unit: undefined }))}
+            />
+            <FieldError id="stock-unit-error">{errors.unit}</FieldError>
           </label>
           <label className="f">
-            Quantity <Input name="qty" icon={Hash} placeholder="e.g. 10" type="number" min="0" step="any" defaultValue="0" />
+            Quantity{" "}
+            <Input
+              id="stock-qty"
+              name="qty"
+              icon={Hash}
+              placeholder="e.g. 10"
+              type="number"
+              min="0"
+              step="any"
+              defaultValue="0"
+              aria-invalid={Boolean(errors.qty)}
+              aria-describedby={errors.qty ? "stock-qty-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, qty: undefined }))}
+            />
+            <FieldError id="stock-qty-error">{errors.qty}</FieldError>
           </label>
           <label className="f">
-            Minimum <Input name="min" icon={Hash} placeholder="e.g. 2" type="number" min="0" step="any" defaultValue="0" />
+            Minimum{" "}
+            <Input
+              id="stock-min"
+              name="min"
+              icon={Hash}
+              placeholder="e.g. 2"
+              type="number"
+              min="0"
+              step="any"
+              defaultValue="0"
+              aria-invalid={Boolean(errors.min)}
+              aria-describedby={errors.min ? "stock-min-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, min: undefined }))}
+            />
+            <FieldError id="stock-min-error">{errors.min}</FieldError>
           </label>
           <div className="flex items-end">
             <Button variant="primary" id="addStock" type="button" onClick={submit}>

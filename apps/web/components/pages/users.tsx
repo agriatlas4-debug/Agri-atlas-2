@@ -11,11 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { createInvite, fetchInvites, revokeInvite, type AuthInvite } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { emailError, focusFirstError, requiredText, type Errors } from "@/lib/validation";
 import { useFarm } from "@/state/farm-provider";
 
 /** Member roles, in the order the API lists them. Shared by both selects. */
@@ -32,6 +34,8 @@ export function UsersPage() {
   const [inviteCodeEmail, setInviteCodeEmail] = useState("");
   const [inviteError, setInviteError] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [errors, setErrors] = useState<Errors<"name" | "email">>({});
+  const [inviteErrors, setInviteErrors] = useState<Errors<"invite-email">>({});
 
   useEffect(() => {
     void fetchInvites()
@@ -42,22 +46,27 @@ export function UsersPage() {
   const submit = () => {
     const form = formRef.current;
     if (!form) return;
-    const fields = form.elements;
-    const nameInput = fields.namedItem("name") as HTMLInputElement | null;
-    const name = nameInput?.value.trim() ?? "";
-    if (!name) {
-      nameInput?.focus();
+    const data = new FormData(form);
+    const next: Errors<"name" | "email"> = {
+      name: requiredText(data.get("name"), "Full name"),
+      email: requiredText(data.get("email"), "Email", 190),
+    };
+    const emailMessage = emailError(data.get("email"), false);
+    if (emailMessage) next.email = emailMessage;
+    setErrors(next);
+    if (Object.values(next).some(Boolean)) {
+      focusFirstError(form, next);
       return;
     }
-    const data = new FormData(form);
     void addUser({
-      name,
+      name: String(data.get("name") ?? "").trim(),
       email: String(data.get("email") ?? "").trim(),
       role,
     })
       .then(() => {
         form.reset();
         setRole("Field operator");
+        setErrors({});
         toast("User added");
       })
       .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not add user"));
@@ -65,6 +74,12 @@ export function UsersPage() {
 
   async function submitInvite(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const message = emailError(inviteEmail);
+    setInviteErrors(message ? { "invite-email": message } : {});
+    if (message) {
+      event.currentTarget.querySelector<HTMLElement>('[name="invite-email"]')?.focus();
+      return;
+    }
     setInviteBusy(true);
     setInviteError("");
     setInviteCode("");
@@ -74,6 +89,7 @@ export function UsersPage() {
       setInviteCode(result.code);
       setInviteCodeEmail(result.invite.email);
       setInviteEmail("");
+      setInviteErrors({});
     } catch (error) {
       setInviteError(error instanceof Error ? error.message : "Could not create an invitation.");
     } finally {
@@ -156,6 +172,7 @@ export function UsersPage() {
         <form
           id="userForm"
           className="grid g-3"
+          noValidate
           ref={formRef}
           onSubmit={(event) => {
             event.preventDefault();
@@ -163,10 +180,32 @@ export function UsersPage() {
           }}
         >
           <label className="f">
-            Full name <Input name="name" required icon={UserRound} placeholder="e.g. Aline Uwase" />
+            Full name{" "}
+            <Input
+              id="user-name"
+              name="name"
+              required
+              icon={UserRound}
+              placeholder="e.g. Aline Uwase"
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? "user-name-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, name: undefined }))}
+            />
+            <FieldError id="user-name-error">{errors.name}</FieldError>
           </label>
           <label className="f">
-            Email <Input name="email" type="email" icon={Mail} placeholder="name@example.com" />
+            Email{" "}
+            <Input
+              id="user-email"
+              name="email"
+              type="email"
+              icon={Mail}
+              placeholder="name@example.com"
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? "user-email-error" : undefined}
+              onChange={() => setErrors((current) => ({ ...current, email: undefined }))}
+            />
+            <FieldError id="user-email-error">{errors.email}</FieldError>
           </label>
           <label className="f">
             Role{" "}
@@ -197,10 +236,11 @@ export function UsersPage() {
           </CardTitle>
         </CardHeader>
         <p className="small muted">Invitations are single-use, tied to an email address, and expire after seven days.</p>
-        <form className="grid g-3" onSubmit={(event) => void submitInvite(event)}>
+        <form className="grid g-3" noValidate onSubmit={(event) => void submitInvite(event)}>
           <label className="f">
             Email
             <Input
+              id="invite-email"
               type="email"
               name="invite-email"
               icon={Mail}
@@ -208,8 +248,14 @@ export function UsersPage() {
               autoComplete="email"
               required
               value={inviteEmail}
-              onChange={(event) => setInviteEmail(event.currentTarget.value)}
+              aria-invalid={Boolean(inviteErrors["invite-email"])}
+              aria-describedby={inviteErrors["invite-email"] ? "invite-email-error" : undefined}
+              onChange={(event) => {
+                setInviteEmail(event.currentTarget.value);
+                setInviteErrors({});
+              }}
             />
+            <FieldError id="invite-email-error">{inviteErrors["invite-email"]}</FieldError>
           </label>
           <label className="f">
             Role

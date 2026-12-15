@@ -12,6 +12,7 @@
 
 import {
   API,
+  SENSOR_LIMITS,
   type ActuatorKey,
   type ActuatorMode,
   type Actuators,
@@ -24,6 +25,7 @@ import {
   type LiveFrame,
   type PlantHealthResponse,
   type Readings,
+  type SensorChannel,
   type StockItem,
   type TeamUser,
   type VisionRecord,
@@ -121,10 +123,13 @@ function normalizeReadings(json: Readings | undefined): Readings {
   for (const p of PARAMS) {
     const raw = json?.[p.k];
     const value = typeof raw === "number" ? raw : raw == null ? Number.NaN : Number.parseFloat(String(raw));
-    out[p.k] = Number.isNaN(value) ? null : value;
+    const [min, max] = SENSOR_LIMITS[p.k as SensorChannel] ?? [Number.NaN, Number.NaN];
+    out[p.k] = Number.isFinite(value) && value >= min && value <= max ? value : null;
   }
-  out.airPpm = json?.airPpm ?? null;
-  out.airAlert = json?.airAlert ?? null;
+  const ppm = json?.airPpm;
+  const airPpm = ppm == null ? Number.NaN : Number(ppm);
+  out.airPpm = Number.isFinite(airPpm) && airPpm >= 0 && airPpm <= 20000 ? airPpm : null;
+  out.airAlert = typeof json?.airAlert === "string" ? json.airAlert.slice(0, 160) : null;
   out._meta = json?._meta;
   return out;
 }
@@ -140,11 +145,12 @@ function sourceMessage(readings: Readings): { ok: boolean; msg: string } {
     };
   }
   const missing = Array.isArray(meta.missing_channels) ? meta.missing_channels : [];
+  const invalid = Array.isArray(meta.invalid_channels) ? meta.invalid_channels : [];
   const absent = Array.isArray(meta.not_measured_channels) ? meta.not_measured_channels : [];
-  const brief =
-    missing.length > 6 ? missing.slice(0, 6).join(", ") + ` +${missing.length - 6}` : missing.join(", ");
+  const noData = [...new Set([...missing, ...invalid])];
+  const brief = noData.length > 6 ? noData.slice(0, 6).join(", ") + ` +${noData.length - 6}` : noData.join(", ");
   const suffix =
-    (missing.length ? " · no data: " + brief : "") + (absent.length ? ` · no sensor: ${absent.length} channels` : "");
+    (noData.length ? " · no data: " + brief : "") + (absent.length ? ` · no sensor: ${absent.length} channels` : "");
   return { ok: true, msg: suffix ? who + " connected" + suffix : who + " connected" };
 }
 
@@ -314,7 +320,14 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     const handleFrame = (data: string) => {
       try {
         const frame = JSON.parse(data) as LiveFrame;
-        if (frame?.type === "readings") ingest(frame);
+        if (
+          frame?.type === "readings" &&
+          frame.readings &&
+          typeof frame.readings === "object" &&
+          Number.isFinite(frame.day)
+        ) {
+          ingest(frame);
+        }
       } catch {
         /* ignore malformed frames */
       }

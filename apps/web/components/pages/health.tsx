@@ -14,6 +14,7 @@ import { CamCard, DiseaseRiskBand, PhotoCard, SoilNow } from "@/components/cards
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmt, dt } from "@/lib/format";
@@ -62,6 +63,7 @@ export function HealthPage() {
   const [signs, setSigns] = useState<string[]>([]);
   const [recover, setRecover] = useState("untested");
   const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState("");
   const [result, setResult] = useState<{ level: Level; result: string; text: string } | null>(null);
 
   const stage = stageNow(settings.planting).id;
@@ -137,6 +139,9 @@ export function HealthPage() {
   };
 
   const runAssess = () => {
+    const message = note.trim().length > 500 ? "Notes must be 500 characters or fewer." : "";
+    setNoteError(message);
+    if (message) return;
     const outcome = assess(signs, recover);
     if (!outcome) {
       toast("Tick at least one sign first");
@@ -271,12 +276,19 @@ export function HealthPage() {
             <label className="f">
               Notes{" "}
               <Input
+                id="check-note"
                 name="note"
                 icon={StickyNote}
                 placeholder="Row, plant count, anything unusual"
                 value={note}
-                onChange={(event) => setNote(event.target.value)}
+                aria-invalid={Boolean(noteError)}
+                aria-describedby={noteError ? "check-note-error" : undefined}
+                onChange={(event) => {
+                  setNote(event.target.value);
+                  setNoteError("");
+                }}
               />
+              <FieldError id="check-note-error">{noteError}</FieldError>
             </label>
             <div>
               <Button variant="primary" id="assessBtn" type="button" onClick={runAssess}>

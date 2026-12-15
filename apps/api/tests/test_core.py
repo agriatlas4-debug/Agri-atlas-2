@@ -75,6 +75,43 @@ def test_ingest_drops_unknown_channels_and_coerces_numbers(ingest, store, settin
     assert "evil" not in row
 
 
+def test_ingest_rejects_bad_structure(client):
+    headers = {"X-Agri-Device-Token": "test-ingest"}
+    good = {"device": "pi-test", "ts": "2026-12-12 08:00:00", "readings": {"airTemp": 18}}
+    for patch in ({"ts": "not-a-timestamp"}, {"device": ""}, {"queued": -1}, {"queued": "many"}):
+        payload = {**good, **patch}
+        response = client.post("/api/ingest", json=payload, headers=headers)
+        assert response.status_code == 400, payload
+        assert response.get_json()["ok"] is False
+
+
+def test_ingest_marks_out_of_range_values_as_no_data(ingest, store, settings, client):
+    ingest(
+        readings={
+            "airTemp": 999,
+            "rh": 101,
+            "co2": "not-a-number",
+            "n": -5,
+            "moist": 55,
+            "_meta": {"missing_channels": ["gas"], "ignored_junk": 1},
+        }
+    )
+    row = store.recent_readings(settings.season, limit=1)[0]
+    assert row["airTemp"] is None
+    assert row["rh"] is None
+    assert row["co2"] is None
+    assert row["n"] is None
+    assert row["moist"] == 55
+
+    payload = client.get("/api/readings").get_json()
+    meta = payload["_meta"]
+    assert "airTemp" in meta["invalid_channels"]
+    assert "rh" in meta["invalid_channels"]
+    assert "co2" in meta["invalid_channels"]
+    assert "n" in meta["invalid_channels"]
+    assert "ignored_junk" not in meta
+
+
 def test_ingest_writes_sqlite_and_csv(ingest, store, settings):
     ingest()
     assert store.reading_count() == 1

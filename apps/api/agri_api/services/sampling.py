@@ -21,8 +21,7 @@ from ..config import CSV_FIELDS, SENSOR_CHANNELS, Settings
 from . import rules
 from .models import ModelRegistry
 from .store import Store
-
-_TS_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%SZ")
+from .validation import normalize_readings, parse_timestamp
 
 
 def _coerce(value: Any) -> float | None:
@@ -39,19 +38,8 @@ def _coerce(value: Any) -> float | None:
 
 
 def _clean_ts(value: Any) -> str:
-    """Normalise a device timestamp to `YYYY-MM-DD HH:MM:SS` (server clock if unusable)."""
-    if isinstance(value, str) and value.strip():
-        text = value.strip()
-        for fmt in _TS_FORMATS:
-            try:
-                return dt.datetime.strptime(text, fmt).strftime("%Y-%m-%d %H:%M:%S")
-            except ValueError:
-                continue
-        try:
-            return dt.datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M:%S")
-        except ValueError:
-            pass
-    return dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    """Normalise a device timestamp (server clock only as a last resort)."""
+    return parse_timestamp(value) or dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 class Runtime:
@@ -108,15 +96,10 @@ class Runtime:
 
     def ingest(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Store one frame from the Pi and answer with the actuator commands."""
-        device = str(payload.get("device") or "pi-unknown")[:64]
+        device = str(payload.get("device") or "pi-unknown").strip()[:64] or "pi-unknown"
         ts = _clean_ts(payload.get("ts"))
-        raw = payload.get("readings")
-        readings: dict[str, Any] = {key: _coerce((raw or {}).get(key)) for key in SENSOR_CHANNELS} if isinstance(raw, dict) else {}
-        if isinstance(raw, dict) and isinstance(raw.get("_meta"), dict):
-            readings["_meta"] = raw["_meta"]
-        for extra in ("airPpm", "airAlert"):
-            if isinstance(raw, dict) and raw.get(extra) is not None:
-                readings[extra] = raw[extra]
+        readings, _invalid, _ignored, meta = normalize_readings(payload.get("readings"))
+        readings["_meta"] = meta
         queued = payload.get("queued")
         try:
             self.device_queued = max(0, int(queued or 0))

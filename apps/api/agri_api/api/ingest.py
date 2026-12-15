@@ -18,6 +18,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from ..context import get_runtime, get_settings, get_store
+from ..services.validation import parse_timestamp, validate_device, validate_queue_count
 
 bp = Blueprint("ingest", __name__, url_prefix="/api")
 
@@ -44,6 +45,17 @@ def ingest() -> Any:
     readings = payload.get("readings")
     if not isinstance(readings, dict) or not readings:
         return jsonify({"ok": False, "error": "readings must be a non-empty object"}), 400
+
+    device = validate_device(payload.get("device"))
+    if device is None:
+        return jsonify({"ok": False, "error": "device name must be 1-64 characters"}), 400
+
+    if parse_timestamp(payload.get("ts")) is None:
+        return jsonify({"ok": False, "error": "ts must be a valid timestamp"}), 400
+
+    queued = validate_queue_count(payload.get("queued"))
+    if queued is None:
+        return jsonify({"ok": False, "error": "queued must be a non-negative integer"}), 400
 
     result = get_runtime().ingest(payload)
     return jsonify(result)
