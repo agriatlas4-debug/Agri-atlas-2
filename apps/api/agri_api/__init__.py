@@ -23,6 +23,7 @@ from .config import Settings
 from .context import get_hub, get_runtime, get_settings, get_store
 from .live import LiveHub
 from .services.auth import AuthService, register_auth_guards
+from .services.cloudinary_store import CloudinaryStore
 from .services.sampling import Runtime
 from .services.store import Store
 from .web import register_static
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
 
     runtime = Runtime(settings, store)
     hub = LiveHub(runtime, settings.stream_seconds)
+    cloudinary = CloudinaryStore(settings)
 
     app = Flask(__name__, static_folder=None)
     app.config["JSON_SORT_KEYS"] = False
@@ -63,6 +65,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     app.extensions["agri_runtime"] = runtime
     app.extensions["agri_hub"] = hub
     app.extensions["agri_auth"] = AuthService(store, settings)
+    app.extensions["agri_cloudinary"] = cloudinary
 
     register_blueprints(app)
     register_static(app)

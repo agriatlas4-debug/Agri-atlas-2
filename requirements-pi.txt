@@ -8,3 +8,4 @@ picamera2
 gpiozero
 adafruit-circuitpython-dht
 adafruit-circuitpython-ads1x15
+python-dotenv>=1.0

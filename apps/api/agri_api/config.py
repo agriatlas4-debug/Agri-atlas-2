@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[3]
 # apps/api/agri_api/config.py -> agri_api -> api
 API_ROOT = Path(__file__).resolve().parents[1]
 
+# Load local .env files for development (real env vars always win).
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    load_dotenv(API_ROOT / ".env")
+except Exception:
+    pass
+
 
 def _flag(name: str, default: bool = True) -> bool:
     return os.environ.get(name, "1" if default else "0").strip().lower() not in {"0", "false", "no", "off"}
@@ -84,12 +93,22 @@ class Settings:
     start_workers: bool = field(default_factory=lambda: _flag("AGRI_START_WORKERS", True))
     sensor_backend: str = os.environ.get("AGRI_NPK_BACKEND", "nano").strip().lower()
 
+    # Optional Cloudinary storage for vision images (training dataset).
+    cloudinary_cloud_name: str = os.environ.get("AGRI_CLOUDINARY_CLOUD_NAME", "").strip()
+    cloudinary_api_key: str = os.environ.get("AGRI_CLOUDINARY_API_KEY", "").strip()
+    cloudinary_api_secret: str = os.environ.get("AGRI_CLOUDINARY_API_SECRET", "").strip()
+    cloudinary_folder: str = os.environ.get("AGRI_CLOUDINARY_FOLDER", "agri-atlas/vision").strip().strip("/")
+
     @property
     def csv_fields(self) -> list[str]:
         return CSV_FIELDS
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def cloudinary_enabled(self) -> bool:
+        return bool(self.cloudinary_cloud_name and self.cloudinary_api_key and self.cloudinary_api_secret)
 
     def as_public_dict(self) -> dict[str, object]:
         """Non-secret settings safe to expose on /api/health."""
@@ -103,6 +122,7 @@ class Settings:
             "manual_control_enabled": True,
             "device_stale_seconds": self.stale_seconds,
             "password_reset_email": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
+            "cloudinary_enabled": self.cloudinary_enabled,
         }
 
 

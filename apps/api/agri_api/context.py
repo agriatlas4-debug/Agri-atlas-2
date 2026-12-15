@@ -10,6 +10,7 @@ from flask import Flask, current_app
 from .config import Settings
 from .live import LiveHub
 from .services.auth import AuthService
+from .services.cloudinary_store import CloudinaryStore
 from .services.sampling import Runtime
 from .services.store import Store
 
@@ -32,3 +33,7 @@ def get_runtime(app: Flask | None = None) -> Runtime:
 
 def get_hub(app: Flask | None = None) -> LiveHub:
     return (app or current_app).extensions["agri_hub"]
+
+
+def get_cloudinary(app: Flask | None = None) -> CloudinaryStore:
+    return (app or current_app).extensions["agri_cloudinary"]

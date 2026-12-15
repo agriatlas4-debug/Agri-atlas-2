@@ -44,6 +44,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+# Load local .env for development (real env vars / systemd EnvironmentFile win).
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(os.path.join(ROOT, ".env"))
+except Exception:
+    pass
+
 import camera  # noqa: E402  (Pi camera helper)
 import controller  # noqa: E402  (relay driver only - rules live in the API)
 import sensors  # noqa: E402

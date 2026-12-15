@@ -13,13 +13,14 @@ The camera lives on the Pi, so the API never opens one:
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
 
-from ..context import get_auth, get_runtime, get_store
+from ..context import get_auth, get_cloudinary, get_runtime, get_store
 
 bp = Blueprint("vision", __name__, url_prefix="/api/vision")
 
@@ -30,8 +31,41 @@ def classify_upload() -> Any:
     if not size or size > 15_000_000:
         return jsonify({"ok": False, "error": "send one image, under 15 MB"}), 400
     try:
-        image = io.BytesIO(request.get_data(cache=False))
-        return jsonify(get_runtime().models.classifier().predict(image))
+        data = request.get_data(cache=False)
+        result = get_runtime().models.classifier().predict(io.BytesIO(data))
+
+        # Keep uploaded images for later model retraining (optional Cloudinary).
+        cloud = get_cloudinary()
+        if cloud.enabled and isinstance(result, dict) and result.get("label"):
+            uploaded = cloud.upload_image(
+                data,
+                filename=f"dashboard-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}",
+                context={
+                    "source": "dashboard",
+                    "label": str(result.get("label") or ""),
+                    "confidence": str(result.get("confidence") or ""),
+                },
+                tags=["agri-atlas", "vision", "dashboard", str(result.get("label") or "unknown")],
+            )
+            if uploaded and uploaded.get("url"):
+                get_store().insert_vision_training_image(
+                    {
+                        "created_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "source": "dashboard",
+                        "device": "dashboard-upload",
+                        "label": str(result.get("label") or ""),
+                        "confidence": result.get("confidence"),
+                        "image_url": uploaded.get("url") or "",
+                        "public_id": uploaded.get("public_id") or "",
+                        "payload": {
+                            "top": result.get("top"),
+                            "probs": result.get("probs") or {},
+                            "cloudinary": {k: v for k, v in uploaded.items() if k != "url"},
+                        },
+                    }
+                )
+                result["image_url"] = uploaded.get("url")
+        return jsonify(result)
     except Exception as exc:  # noqa: BLE001 - reported to the dashboard
         return jsonify({"ok": False, "error": str(exc)}), 500
 
@@ -78,6 +112,40 @@ def post_result() -> Any:
         },
         jpeg,
     )
+
+    cloud = get_cloudinary()
+    if cloud.enabled and jpeg:
+        device = str(payload.get("device") or "pi").strip()[:120] or "pi"
+        uploaded = cloud.upload_image(
+            jpeg,
+            filename=f"pi-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}",
+            context={
+                "source": "pi",
+                "device": device,
+                "label": label,
+                "confidence": str(confidence if confidence is not None else ""),
+            },
+            tags=["agri-atlas", "vision", "pi", label],
+        )
+        if uploaded and uploaded.get("url"):
+            get_store().insert_vision_training_image(
+                {
+                    "created_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "source": "pi",
+                    "device": device,
+                    "label": label,
+                    "confidence": confidence,
+                    "image_url": uploaded.get("url") or "",
+                    "public_id": uploaded.get("public_id") or "",
+                    "payload": {
+                        "advice": payload.get("advice") or "",
+                        "probs": probs if isinstance(probs, dict) else {},
+                        "cloudinary": {k: v for k, v in uploaded.items() if k != "url"},
+                    },
+                }
+            )
+            record["image_url"] = uploaded.get("url")
+
     return jsonify({"ok": True, "result": record, "history_rows": get_store().reading_count()})
 
 
