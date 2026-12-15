@@ -8,7 +8,7 @@
    the crop-cycle strip, chart wrapper, photo result panels — keep their CSS.
    ========================================================================== */
 
-import type { AlertEvent, SensorChannel } from "@agri/contracts";
+import type { AlertEvent, PlantRiskLevel, SensorChannel } from "@agri/contracts";
 import { useEffect, useState } from "react";
 
 import { ACTUATORS, CYCLE_END, ON_WORD, P, STAGES, param } from "@/lib/config";
@@ -535,6 +535,7 @@ export function AiCard() {
     return (
       <Card className="flex min-h-36 flex-col">
         {head}
+        <DiseaseRiskLine />
         <p className="small mx-0 mb-0 mt-auto text-warn">{ai.error}</p>
       </Card>
     );
@@ -556,6 +557,7 @@ export function AiCard() {
   return (
     <Card>
       {head}
+      <DiseaseRiskLine />
       <Table>
         <THead>
           <TR>
@@ -708,6 +710,154 @@ export function PhotoCard() {
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/* -------------------------------------------------------------- disease risk */
+
+const RISK_TONE: Record<PlantRiskLevel, "good" | "warn" | "crit" | "none"> = {
+  low: "good",
+  moderate: "warn",
+  high: "crit",
+  unknown: "none",
+};
+
+const RISK_WORD: Record<PlantRiskLevel, string> = {
+  low: "Low",
+  moderate: "Moderate",
+  high: "High",
+  unknown: "Unknown",
+};
+
+const RISK_TEXT: Record<PlantRiskLevel, string> = {
+  low: "text-good",
+  moderate: "text-warn",
+  high: "text-crit",
+  unknown: "text-ink-3",
+};
+
+/**
+ * Fused late-blight risk: the forecast microclimate and the newest leaf photo
+ * in one verdict. The two halves stay separate underneath (the camera cannot
+ * move the climate number), exactly as `/api/plant-health` reports them.
+ */
+export function DiseaseRiskBand() {
+  const { plantHealth, readings } = useFarm();
+  const stale = Boolean(readings._meta?.stale);
+  const lastSeen = readings._meta?.last_seen;
+
+  const head = (
+    <CardHeader>
+      <CardTitle>
+        <Icon name="shield" size={18} /> Disease risk
+      </CardTitle>
+      <CardActions className="tiny muted">Late blight · 1 h and 3 h ahead</CardActions>
+    </CardHeader>
+  );
+
+  if (!plantHealth) {
+    return (
+      <Card aria-label="Disease risk">
+        {head}
+        <div className="grid gap-2">
+          <Skeleton className="h-3.5 w-1/4" />
+          <Skeleton className="h-8 w-1/3" />
+          <Skeleton className="h-3.5 w-full" />
+        </div>
+        <p className="small muted mt-2 mb-0">Loading the fused risk…</p>
+      </Card>
+    );
+  }
+
+  if (!plantHealth.ok) {
+    return (
+      <Card aria-label="Disease risk">
+        {head}
+        <p className="small m-0" title={plantHealth.error}>
+          No verdict yet.
+        </p>
+        <p className="tiny muted mt-2 mb-0">
+          The band fills once the Pi has sent a leaf photo or 13 sensor samples.
+        </p>
+      </Card>
+    );
+  }
+
+  const risk = plantHealth.risk;
+  const level: PlantRiskLevel = stale ? "unknown" : risk.level;
+  const forecastReady = plantHealth.forecast.available;
+
+  return (
+    <Card aria-label="Disease risk">
+      {head}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className={cn("text-[22px] leading-tight font-bold", RISK_TEXT[level])}>{RISK_WORD[level]}</span>
+        {risk.horizon && !stale ? <Badge tone={RISK_TONE[level]}>Next {risk.horizon}</Badge> : null}
+        {stale ? <Badge tone="none">Stale</Badge> : null}
+        {plantHealth.detected ? <Badge tone="crit">Late blight detected</Badge> : null}
+      </div>
+
+      {forecastReady && !stale ? (
+        <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2">
+          {(["1h", "3h"] as const).map((horizon) => {
+            const item = risk.horizons[horizon];
+            if (!item) return null;
+            return (
+              <div key={horizon} className="min-w-0 border-t border-line pt-2">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink-3">
+                  <span className={cn("size-1.5 rounded-full bg-current", RISK_TEXT[item.level])} />
+                  In {horizon}
+                </div>
+                <div className="num mt-0.5 text-[19px] leading-tight font-bold">
+                  {item.rh == null ? "—" : `${Math.round(item.rh)} %`}
+                  <small className="ml-1.5 text-[12px] font-semibold text-ink-2">
+                    {item.airTemp == null ? "" : `${item.airTemp.toFixed(1)} °C`}
+                  </small>
+                </div>
+                <div className={cn("text-[11.5px] font-semibold", RISK_TEXT[item.level])}>{RISK_WORD[item.level]}</div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {stale ? (
+        <p className="small mt-3 mb-0 text-ink-2">
+          The Pi has not reported recently{lastSeen ? ` (last frame ${lastSeen})` : ""}, so this risk is out of date.
+        </p>
+      ) : (
+        <p className="small mt-3 mb-0">{plantHealth.advice}</p>
+      )}
+
+      {!forecastReady && !stale ? (
+        <p className="small muted mt-2 mb-0" title={plantHealth.forecast.error ?? undefined}>
+          The sensor forecast is not available yet, so this is the photo result only.
+        </p>
+      ) : null}
+
+      <p className="tiny muted mt-2 mb-0">
+        Simplified late-blight risk from forecast humidity and temperature — not a validated Smith-period model.
+        {plantHealth.vision ? "" : " Forecast only: no leaf photo yet."}
+      </p>
+    </Card>
+  );
+}
+
+/** One-line version for the Overview AI card. */
+export function DiseaseRiskLine() {
+  const { plantHealth } = useFarm();
+  if (!plantHealth || !plantHealth.ok || plantHealth.risk.level === "unknown") return null;
+  const level = plantHealth.risk.level;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+      <span className={cn("size-2 rounded-full bg-current", RISK_TEXT[level])} />
+      <span className={cn("font-semibold", RISK_TEXT[level])}>Disease risk {RISK_WORD[level].toLowerCase()}</span>
+      {plantHealth.risk.horizon ? <span className="muted">next {plantHealth.risk.horizon}</span> : null}
+      {plantHealth.detected ? <Badge tone="crit">Late blight detected</Badge> : null}
+      <a href="/health" className="ml-auto text-[12.5px] font-semibold text-leaf hover:underline">
+        Plant health
+      </a>
+    </div>
   );
 }
 

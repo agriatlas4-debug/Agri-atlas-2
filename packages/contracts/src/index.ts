@@ -224,6 +224,56 @@ export interface VisionRecord {
   has_frame?: boolean;
 }
 
+/* -------------------------------------------------------------- plant health */
+
+/** Late-blight level for one horizon. `unknown` means the forecast was missing. */
+export type PlantRiskLevel = "unknown" | "low" | "moderate" | "high";
+
+export interface PlantRiskHorizon {
+  level: PlantRiskLevel;
+  /** 0 low, 1 moderate, 2 high; null when unknown. */
+  score: number | null;
+  rh: number | null;
+  airTemp: number | null;
+  reason: string;
+}
+
+export interface PlantHealthRisk {
+  level: PlantRiskLevel;
+  horizon: ForecastHorizon | null;
+  horizons: Partial<Record<ForecastHorizon, PlantRiskHorizon>>;
+}
+
+/** `GET /api/plant-health` — leaf result and forecast risk, either half may be missing. */
+export type PlantHealthResponse =
+  | {
+      ok: true;
+      stage: number | null;
+      forecast: {
+        available: boolean;
+        error: string | null;
+        warnings: ForecastWarning[];
+        sensor_faults: SensorFault[];
+      };
+      vision: {
+        available: true;
+        label: string;
+        confidence: number | null;
+        t: string;
+        detected: boolean;
+        has_frame: boolean;
+      } | null;
+      risk: PlantHealthRisk;
+      detected: boolean;
+      advice: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      forecast: { available: false; error: string | null };
+      vision: null;
+    };
+
 /* -------------------------------------------------------------- farm records */
 
 export interface FarmSettings {
@@ -299,6 +349,7 @@ export const API = {
   history: "/api/history",
   actuators: "/api/actuators",
   forecast: "/api/forecast",
+  plantHealth: "/api/plant-health",
   vision: "/api/vision",
   visionResult: "/api/vision/result",
   visionLatest: "/api/vision/latest",

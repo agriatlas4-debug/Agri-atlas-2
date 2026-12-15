@@ -10,7 +10,7 @@ import type { Level } from "@agri/contracts";
 import { Droplets, StickyNote } from "lucide-react";
 import { useState } from "react";
 
-import { CamCard, PhotoCard, SoilNow } from "@/components/cards";
+import { CamCard, DiseaseRiskBand, PhotoCard, SoilNow } from "@/components/cards";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
@@ -153,6 +153,7 @@ export function HealthPage() {
 
   return (
     <>
+      <DiseaseRiskBand />
       <div className="grid g-main">
         <CamCard />
         <Card>

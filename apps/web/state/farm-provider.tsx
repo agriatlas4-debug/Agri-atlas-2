@@ -22,6 +22,7 @@ import {
   type Inspection,
   type Level,
   type LiveFrame,
+  type PlantHealthResponse,
   type Readings,
   type StockItem,
   type TeamUser,
@@ -80,6 +81,7 @@ export interface FarmContextValue {
   source: { ok: boolean; msg: string };
   device: DeviceStatus | null;
   ai: ForecastResponse | null;
+  plantHealth: PlantHealthResponse | null;
   vision: VisionState | null;
   latestVision: VisionRecord | null;
   photoBusy: boolean;
@@ -175,6 +177,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const [latestVision, setLatestVision] = useState<VisionRecord | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [ai, setAi] = useState<ForecastResponse | null>(null);
+  const [plantHealth, setPlantHealth] = useState<PlantHealthResponse | null>(null);
   const [vision, setVision] = useState<VisionState | null>(null);
   const [chartKey, setChartKey] = useState("airTemp");
   const [chartRange, setChartRange] = useState(24);
@@ -523,6 +526,22 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [loadAI]);
 
+  /* ------------------------------------------------------------ plant health */
+
+  const loadPlantHealth = useCallback(async () => {
+    try {
+      setPlantHealth(await api.fetchPlantHealth());
+    } catch {
+      setPlantHealth(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPlantHealth();
+    const timer = setInterval(loadPlantHealth, 60000);
+    return () => clearInterval(timer);
+  }, [loadPlantHealth]);
+
   /* ------------------------------------------------------------ stock alerts */
 
   useEffect(() => {
@@ -600,15 +619,19 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     setActions(next);
   }, []);
 
-  const classifyPhoto = useCallback(async (file: File) => {
-    setVision({ busy: true });
-    try {
-      const result = await api.classifyPhoto(file);
-      setVision({ ...result, source: "Uploaded photo", analyzedAt: Date.now() });
-    } catch (error) {
-      setVision({ error: errorMessage(error) });
-    }
-  }, []);
+  const classifyPhoto = useCallback(
+    async (file: File) => {
+      setVision({ busy: true });
+      try {
+        const result = await api.classifyPhoto(file);
+        setVision({ ...result, source: "Uploaded photo", analyzedAt: Date.now() });
+        void loadPlantHealth();
+      } catch (error) {
+        setVision({ error: errorMessage(error) });
+      }
+    },
+    [loadPlantHealth],
+  );
 
   const requestPhotoCheck = useCallback(async () => {
     setPhotoBusy(true);
@@ -622,6 +645,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         const next = await api.fetchLatestVision().catch(() => null);
         if (next && next.t !== before) {
           setLatestVision(next);
+          void loadPlantHealth();
           break;
         }
       }
@@ -630,7 +654,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     } finally {
       setPhotoBusy(false);
     }
-  }, []);
+  }, [loadPlantHealth]);
 
   const resetFarm = useCallback(async () => {
     await api.resetFarm();
@@ -690,6 +714,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       source,
       device,
       ai,
+      plantHealth,
       vision,
       latestVision,
       photoBusy,
@@ -731,6 +756,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       source,
       device,
       ai,
+      plantHealth,
       vision,
       latestVision,
       photoBusy,

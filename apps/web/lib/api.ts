@@ -15,6 +15,7 @@ import {
   type HealthStatus,
   type HistoryResponse,
   type Inspection,
+  type PlantHealthResponse,
   type Readings,
   type StockItem,
   type TeamUser,
@@ -178,6 +179,15 @@ export const fetchForecast = async (): Promise<ForecastResponse> => {
   }
   const body = (await res.json()) as ForecastResponse;
   return body;
+};
+
+/** Fused leaf result + forecast disease risk; 503 until one input exists. */
+export const fetchPlantHealth = async (): Promise<PlantHealthResponse> => {
+  const res = await fetch(apiUrl(API.plantHealth), { cache: "no-store", credentials: "include" });
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("agri:unauthorized"));
+  }
+  return (await res.json()) as PlantHealthResponse;
 };
 
 /* ------------------------------------------------------------------ actuators */
