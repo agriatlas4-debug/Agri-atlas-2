@@ -291,8 +291,9 @@ export const PAGES: NavPage[] = [
   { key: "controls", label: "Controls", icon: "sliders", href: "/controls" },
   { key: "health", label: "Camera & plant health", icon: "cam", href: "/health" },
   { key: "analytics", label: "Analytics", icon: "chart", href: "/analytics" },
-  // Users, Settings and Stock are a later stage: hidden from navigation and
-  // routed to /overview (see HIDDEN_PATHS in components/route-frame.tsx).
+  { key: "settings", label: "Settings", icon: "gear", href: "/settings" },
+  // Users and Stock are a later stage: hidden from navigation and routed to
+  // /overview (see HIDDEN_PATHS in components/route-frame.tsx).
 ];
 
 export const PAGE_BY_KEY: Record<string, NavPage> = Object.fromEntries(PAGES.map((p) => [p.key, p]));
