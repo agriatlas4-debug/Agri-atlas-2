@@ -15,25 +15,22 @@ import {
   Thermometer,
   UserRound,
   UsersRound,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Brand } from "@/components/brand";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/state/auth-provider";
 
 type AuthMode = "sign-in" | "create-account";
 type FieldIconName = "person" | "mail" | "lock" | "key";
 
-function FieldIcon({ name }: { name: FieldIconName }) {
-  const fieldIcons = {
-    person: UserRound,
-    mail: Mail,
-    lock: LockKeyhole,
-    key: KeyRound,
-  };
-  const Icon = fieldIcons[name];
-
-  return <Icon className="auth-field-icon" size={19} strokeWidth={1.7} aria-hidden="true" />;
-}
+const FIELD_ICONS: Record<FieldIconName, LucideIcon> = {
+  person: UserRound,
+  mail: Mail,
+  lock: LockKeyhole,
+  key: KeyRound,
+};
 
 function EyeIcon({ visible }: { visible: boolean }) {
   const Icon = visible ? EyeOff : Eye;
@@ -81,26 +78,26 @@ function TextField({
         {label}
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
-      <span className="auth-input-wrap field">
-        <FieldIcon name={icon} />
-        <input
-          id={id}
-          name={id}
-          ref={inputRef}
-          type={type}
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          required={required}
-          pattern={pattern}
-          title={title}
-          minLength={minLength}
-          value={value}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-          onChange={onChange ? (event) => onChange(event.currentTarget.value) : undefined}
-        />
+      <Input
+        id={id}
+        name={id}
+        ref={inputRef}
+        type={type}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        required={required}
+        pattern={pattern}
+        title={title}
+        minLength={minLength}
+        value={value}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        icon={FIELD_ICONS[icon]}
+        className="auth-input-wrap"
+        onChange={onChange ? (event) => onChange(event.currentTarget.value) : undefined}
+      >
         {children}
-      </span>
+      </Input>
     </div>
   );
 }

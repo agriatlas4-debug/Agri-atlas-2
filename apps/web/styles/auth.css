@@ -534,7 +534,9 @@
   opacity: 1;
 }
 
-.auth-field-icon {
+/* The Input primitive's leading glyph (ui/input.tsx) follows the dashboard
+   field colour; the auth screens used a darker ink for it. */
+.auth-input-wrap > svg {
   flex: none;
   color: #587565;
 }
