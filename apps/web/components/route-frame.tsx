@@ -69,6 +69,17 @@ function ServerDownScreen(props: { countdown: number; retrying: boolean; onRetry
 }
 
 export function RouteFrame({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const path = (pathname ?? "/").replace(/\/+$/, "") || "/";
+
+  // Public pages are rendered without the session machinery: mounting
+  // AuthProvider would fetch /api/auth/session on a page that can never use
+  // the answer, and its failure ("Can't reach the farm server.") would run the
+  // dashboard's error/redirect effects underneath the landing page.
+  if (PUBLIC_PATHS.has(path)) {
+    return <>{children}</>;
+  }
+
   return (
     <AuthProvider>
       <RouteContent>{children}</RouteContent>
@@ -82,7 +93,6 @@ function RouteContent({ children }: { children: ReactNode }) {
   const { ready, user, error, refresh } = useAuth();
   const path = (pathname ?? "/").replace(/\/+$/, "") || "/";
   const authRoute = AUTH_PATHS.has(path);
-  const publicRoute = PUBLIC_PATHS.has(path);
 
   const [retrying, setRetrying] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -111,8 +121,8 @@ function RouteContent({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (authRoute && user) router.replace(DASHBOARD_HOME);
-    else if (!authRoute && !publicRoute && !user && !error) router.replace("/sign-in/");
-  }, [authRoute, error, publicRoute, ready, router, user]);
+    else if (!authRoute && !user && !error) router.replace("/sign-in/");
+  }, [authRoute, error, ready, router, user]);
 
   useEffect(() => {
     if (!ready || authRoute || !user) return;
@@ -142,12 +152,6 @@ function RouteContent({ children }: { children: ReactNode }) {
       window.clearTimeout(fire);
     };
   }, [attempts, error, retry, retrying]);
-
-  // Public pages render their own <title> through route metadata; nothing in
-  // the shell may run for them.
-  if (publicRoute) {
-    return <>{children}</>;
-  }
 
   if (authRoute) {
     if (ready && user) {
