@@ -542,3 +542,100 @@ def test_migrate_adds_invite_code_to_an_existing_users_table(tmp_path):
     with store.connect() as con:
         columns = [row["name"] for row in con.execute("PRAGMA table_info(users)").fetchall()]
     assert "invite_code" in columns
+
+
+# ------------------------------------------------------------ auth throttling
+
+
+def _throttle_client(application, *, remote: str | None = None, forwarded: str | None = None):
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    if remote:
+        client.environ_base["REMOTE_ADDR"] = remote
+    if forwarded:
+        client.environ_base["HTTP_X_FORWARDED_FOR"] = forwarded
+    return client
+
+
+def _wrong_login(identifier: str = "nobody@example.rw") -> dict[str, str]:
+    return {"identifier": identifier, "password": "definitely-wrong-2026"}
+
+
+def test_auth_throttle_is_shared_across_app_instances(settings):
+    """The counter lives in the DB, so a restart or extra worker sees it."""
+    first = create_app(settings, start_workers=False)
+    first.config.update(TESTING=True)
+    first.test_client_class = AuthClient
+    client = _throttle_client(first)
+
+    for _ in range(settings.auth_rate_limit):
+        assert client.post("/api/auth/login", json=_wrong_login()).status_code == 401
+    assert client.post("/api/auth/login", json=_wrong_login()).status_code == 429
+
+    restarted = create_app(settings, start_workers=False)
+    restarted.config.update(TESTING=True)
+    restarted.test_client_class = AuthClient
+    after_restart = _throttle_client(restarted)
+    assert after_restart.post("/api/auth/login", json=_wrong_login()).status_code == 429
+
+
+def test_login_throttle_is_per_account_as_well_as_per_ip(client, app, settings):
+    attacker = _throttle_client(app, remote="198.51.100.10")
+    for _ in range(settings.auth_rate_limit):
+        assert attacker.post("/api/auth/login", json=_wrong_login("tester@example.com")).status_code == 401
+
+    # A different IP cannot guess the same account while its counter is hot.
+    other_ip = _throttle_client(app, remote="198.51.100.11")
+    blocked = other_ip.post(
+        "/api/auth/login",
+        json={"identifier": "tester@example.com", "password": "correct-horse-battery"},
+    )
+    assert blocked.status_code == 429
+
+    # The IP key is separate: another account from a fresh IP is unaffected.
+    fresh = _throttle_client(app, remote="198.51.100.12")
+    assert fresh.post("/api/auth/login", json=_wrong_login("aline@example.rw")).status_code == 401
+
+
+def test_reset_password_endpoint_throttles_repeated_bad_submissions(settings, monkeypatch):
+    application, sent = _smtp_app(settings, monkeypatch)
+    _registered_client(application)
+    stranger = _throttle_client(application)
+
+    assert stranger.post("/api/auth/forgot-password", json={"identifier": "aline@example.rw"}).status_code == 200
+    token = _reset_token(sent[0]["body"])
+    payload = {"token": token, "password": "too-short"}
+    for _ in range(settings.auth_rate_limit):
+        assert stranger.post("/api/auth/reset-password", json=payload).status_code == 400
+    assert stranger.post("/api/auth/reset-password", json=payload).status_code == 429
+
+
+def test_forwarded_client_ip_is_used_only_when_proxy_depth_enabled(settings, tmp_path):
+    def build(depth: int, folder: str):
+        root = tmp_path / folder
+        configured = replace(
+            settings,
+            proxy_depth=depth,
+            data_dir=root,
+            db_path=root / "agri-test.db",
+            csv_path=root / "sensor_log.csv",
+            static_dir=root / "static",
+        )
+        application = create_app(configured, start_workers=False)
+        application.config.update(TESTING=True)
+        application.test_client_class = AuthClient
+        return application
+
+    proxied = build(1, "proxied")
+    first = _throttle_client(proxied, forwarded="203.0.113.9")
+    for _ in range(settings.auth_rate_limit):
+        assert first.post("/api/auth/login", json=_wrong_login()).status_code == 401
+    second = _throttle_client(proxied, forwarded="203.0.113.10")
+    assert second.post("/api/auth/login", json=_wrong_login("other@example.rw")).status_code == 401
+
+    unproxied = build(0, "unproxied")
+    first = _throttle_client(unproxied, forwarded="203.0.113.9")
+    for _ in range(settings.auth_rate_limit):
+        assert first.post("/api/auth/login", json=_wrong_login()).status_code == 401
+    second = _throttle_client(unproxied, forwarded="203.0.113.10")
+    assert second.post("/api/auth/login", json=_wrong_login("other@example.rw")).status_code == 429

@@ -9,7 +9,8 @@ API answers with actuator commands. Nothing here opens a serial port or a GPIO.
 Env vars (all optional): AGRI_PLANTING, AGRI_SEASON, AGRI_PORT, AGRI_LOG_SECONDS,
 AGRI_STREAM_SECONDS, AGRI_WS, AGRI_CONTROL_TOKEN, AGRI_INGEST_TOKEN,
 AGRI_STALE_SECONDS, AGRI_CORS_ORIGINS, AGRI_START_WORKERS, AGRI_DATABASE_URL (set
-it to use PostgreSQL instead of the bundled SQLite file).
+it to use PostgreSQL instead of the bundled SQLite file), AGRI_AUTH_RATE_LIMIT,
+AGRI_AUTH_RATE_WINDOW_SECONDS and AGRI_PROXY_DEPTH.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import logging
 from typing import Any
 
 from flask import Flask, jsonify, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .api import register_blueprints
 from .config import Settings
@@ -57,6 +59,14 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     cloudinary = CloudinaryStore(settings)
 
     app = Flask(__name__, static_folder=None)
+    if settings.proxy_depth:
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=settings.proxy_depth,
+            x_proto=settings.proxy_depth,
+            x_host=settings.proxy_depth,
+            x_port=settings.proxy_depth,
+        )
     app.config["JSON_SORT_KEYS"] = False
     app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
     app.json.ensure_ascii = False

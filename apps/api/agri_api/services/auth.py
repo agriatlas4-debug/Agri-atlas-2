@@ -5,8 +5,6 @@ import hashlib
 import hmac
 import re
 import secrets
-import threading
-import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -45,6 +43,12 @@ def _token_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def throttle_key(kind: str, value: object) -> str:
+    """Bound and hash a throttle identifier before it reaches the database."""
+    text = str(value or "").strip().lower()[:320]
+    return f"{kind}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:32]}"
+
+
 def _normal_email(value: object) -> str:
     return str(value or "").strip().lower()
 
@@ -66,47 +70,55 @@ def _public_account(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class LoginThrottle:
-    """Small per-process brake against repeated password guesses."""
+    """Shared, DB-backed brake against repeated auth attempts.
 
-    def __init__(self, limit: int = 10, window_seconds: int = 900):
-        self.limit = limit
-        self.window_seconds = window_seconds
-        self._attempts: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
+    The counter lives in ``auth_rate_limits`` so workers and restarts see the
+    same failures. Keys are already hashed by :func:`throttle_key`; no raw IP,
+    email or reset token is stored here.
+    """
+
+    def __init__(self, store: Store, limit: int = 10, window_seconds: int = 900):
+        self.store = store
+        self.limit = max(1, int(limit))
+        self.window_seconds = max(60, int(window_seconds))
+
+    def _cutoff(self) -> str:
+        return _stamp(_now() - timedelta(seconds=self.window_seconds))
 
     def limited(self, key: str) -> bool:
-        now = time.monotonic()
-        with self._lock:
-            self._prune(now)
-            return len(self._attempts.get(key, [])) >= self.limit
+        with self.store.connect() as con:
+            row = con.execute(
+                "SELECT attempts FROM auth_rate_limits WHERE key = ? AND window_start > ?",
+                (key, self._cutoff()),
+            ).fetchone()
+        return row is not None and int(row["attempts"]) >= self.limit
 
     def failed(self, key: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            self._prune(now)
-            self._attempts.setdefault(key, []).append(now)
+        cutoff = self._cutoff()
+        with self.store.connect() as con:
+            con.lock_for_write()
+            con.execute("DELETE FROM auth_rate_limits WHERE window_start <= ?", (cutoff,))
+            row = con.execute("SELECT attempts FROM auth_rate_limits WHERE key = ?", (key,)).fetchone()
+            if row is None:
+                con.execute(
+                    "INSERT INTO auth_rate_limits (key, attempts, window_start) VALUES (?, 1, ?)",
+                    (key, _stamp()),
+                )
+            else:
+                con.execute("UPDATE auth_rate_limits SET attempts = attempts + 1 WHERE key = ?", (key,))
 
     def succeeded(self, key: str) -> None:
-        with self._lock:
-            self._attempts.pop(key, None)
-
-    def _prune(self, now: float) -> None:
-        cutoff = now - self.window_seconds
-        for key in list(self._attempts):
-            recent = [at for at in self._attempts[key] if at > cutoff]
-            if recent:
-                self._attempts[key] = recent
-            else:
-                self._attempts.pop(key, None)
-        while len(self._attempts) > 2048:
-            self._attempts.pop(next(iter(self._attempts)))
+        with self.store.connect() as con:
+            con.execute("DELETE FROM auth_rate_limits WHERE key = ?", (key,))
 
 
 class AuthService:
     def __init__(self, store: Store, settings: Settings):
         self.store = store
         self.settings = settings
-        self.login_throttle = LoginThrottle()
+        self.login_throttle = LoginThrottle(
+            store, settings.auth_rate_limit, settings.auth_rate_window_seconds
+        )
 
     @staticmethod
     def account_query() -> str:
@@ -115,6 +127,21 @@ class AuthService:
             "u.name, u.role, u.active "
             "FROM auth_accounts AS a JOIN users AS u ON u.id = a.user_id "
         )
+
+    def account_id_for(self, identifier: object) -> int | None:
+        """Resolve a login identifier to an account id for per-account throttling."""
+        if not isinstance(identifier, str):
+            return None
+        login = identifier.strip().lower()
+        if not login or len(login) > 320:
+            return None
+        with self.store.connect() as con:
+            row = con.execute(
+                self.account_query()
+                + "WHERE (lower(a.username) = ? OR lower(a.email) = ?) LIMIT 1",
+                (login, login),
+            ).fetchone()
+        return int(row["id"]) if row else None
 
     def account(self, account_id: int) -> dict[str, Any] | None:
         with self.store.connect() as con:

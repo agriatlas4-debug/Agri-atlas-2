@@ -10,7 +10,7 @@ from flask import Blueprint, g, jsonify, request
 from ..config import Settings
 from ..context import get_auth, get_settings, get_store
 from ..services import mailer as mail
-from ..services.auth import AUTH_COOKIE, SESSION_TTL, AuthError
+from ..services.auth import AUTH_COOKIE, SESSION_TTL, AuthError, throttle_key
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -49,6 +49,23 @@ def _body() -> dict[str, Any]:
     return data
 
 
+def _client_ip() -> str:
+    """Trusted client IP. ProxyFix resolves X-Forwarded-For when configured."""
+    return request.remote_addr or "unknown"
+
+
+def _record_failure(auth: Any, *keys: str) -> None:
+    for key in keys:
+        if key:
+            auth.login_throttle.failed(key)
+
+
+def _clear_failures(auth: Any, *keys: str) -> None:
+    for key in keys:
+        if key:
+            auth.login_throttle.succeeded(key)
+
+
 @bp.get("/session")
 def session_status() -> Any:
     account, csrf_token = get_auth().resolve_session(request.cookies.get(AUTH_COOKIE))
@@ -60,21 +77,25 @@ def session_status() -> Any:
 @bp.post("/login")
 def login() -> Any:
     auth = get_auth()
-    remote = request.remote_addr or "unknown"
-    if auth.login_throttle.limited(remote):
-        return jsonify({"ok": False, "error": "Too many sign-in attempts. Try again in 15 minutes."}), 429
+    ip_key = throttle_key("login-ip", _client_ip())
+    if auth.login_throttle.limited(ip_key):
+        return jsonify({"ok": False, "error": "Too many sign-in attempts. Try again later."}), 429
     try:
         payload = _body()
         identifier = payload.get("identifier")
-        password = payload.get("password")
-        account = auth.authenticate(identifier, password)
+        account_id = auth.account_id_for(identifier)
+        account_key = throttle_key("login-account", account_id if account_id is not None else identifier)
+        if auth.login_throttle.limited(account_key):
+            return jsonify({"ok": False, "error": "Too many sign-in attempts. Try again later."}), 429
+        account = auth.authenticate(identifier, payload.get("password"))
     except AuthError as exc:
+        _record_failure(auth, ip_key)
         return jsonify({"ok": False, "error": str(exc)}), exc.status
     if account is None:
-        auth.login_throttle.failed(remote)
+        _record_failure(auth, ip_key, account_key)
         return jsonify({"ok": False, "error": "Invalid username/email or password."}), 401
 
-    auth.login_throttle.succeeded(remote)
+    _clear_failures(auth, ip_key, account_key)
     session_token, csrf_token, _expires_at = auth.create_session(int(account["id"]))
     return _session_response({"ok": True, "authenticated": True, "user": account}, session_token, csrf_token)
 
@@ -82,16 +103,21 @@ def login() -> Any:
 @bp.post("/register")
 def register() -> Any:
     auth = get_auth()
-    throttle_key = f"register:{request.remote_addr or 'unknown'}"
-    if auth.login_throttle.limited(throttle_key):
-        return jsonify({"ok": False, "error": "Too many registration attempts. Try again in 15 minutes."}), 429
+    ip_key = throttle_key("register-ip", _client_ip())
+    if auth.login_throttle.limited(ip_key):
+        return jsonify({"ok": False, "error": "Too many registration attempts. Try again later."}), 429
+    email_key = ""
     try:
-        account = auth.register(_body())
+        payload = _body()
+        email_key = throttle_key("register-email", payload.get("email"))
+        if auth.login_throttle.limited(email_key):
+            return jsonify({"ok": False, "error": "Too many registration attempts. Try again later."}), 429
+        account = auth.register(payload)
     except AuthError as exc:
-        auth.login_throttle.failed(throttle_key)
+        _record_failure(auth, ip_key, email_key)
         return jsonify({"ok": False, "error": str(exc)}), exc.status
 
-    auth.login_throttle.succeeded(throttle_key)
+    _clear_failures(auth, ip_key, email_key)
     session_token, csrf_token, _expires_at = auth.create_session(int(account["id"]))
     return _session_response({"ok": True, "authenticated": True, "user": account}, session_token, csrf_token), 201
 
@@ -129,14 +155,18 @@ def forgot_password() -> Any:
             503,
         )
 
-    throttle_key = f"reset:{request.remote_addr or 'unknown'}"
-    if auth.login_throttle.limited(throttle_key):
-        return jsonify({"ok": False, "error": "Too many reset requests. Try again in 15 minutes."}), 429
+    ip_key = throttle_key("reset-request-ip", _client_ip())
+    if auth.login_throttle.limited(ip_key):
+        return jsonify({"ok": False, "error": "Too many reset requests. Try again later."}), 429
     try:
         identifier = _body().get("identifier")
     except AuthError as exc:
+        _record_failure(auth, ip_key)
         return jsonify({"ok": False, "error": str(exc)}), exc.status
-    auth.login_throttle.failed(throttle_key)
+    email_key = throttle_key("reset-request-account", identifier)
+    if auth.login_throttle.limited(email_key):
+        return jsonify({"ok": False, "error": "Too many reset requests. Try again later."}), 429
+    _record_failure(auth, ip_key, email_key)
 
     created = auth.create_password_reset(identifier)
     if created is not None:
@@ -159,11 +189,21 @@ def forgot_password() -> Any:
 @bp.post("/reset-password")
 def reset_password() -> Any:
     auth = get_auth()
+    ip_key = throttle_key("reset-use-ip", _client_ip())
+    if auth.login_throttle.limited(ip_key):
+        return jsonify({"ok": False, "error": "Too many reset attempts. Try again later."}), 429
+    token_key = ""
     try:
         payload = _body()
-        auth.reset_password(payload.get("token"), payload.get("password"))
+        token = payload.get("token")
+        token_key = throttle_key("reset-token", token)
+        if auth.login_throttle.limited(token_key):
+            return jsonify({"ok": False, "error": "Too many reset attempts. Try again later."}), 429
+        auth.reset_password(token, payload.get("password"))
     except AuthError as exc:
+        _record_failure(auth, ip_key, token_key)
         return jsonify({"ok": False, "error": str(exc)}), exc.status
+    _clear_failures(auth, ip_key, token_key)
     return jsonify({"ok": True})
 
 

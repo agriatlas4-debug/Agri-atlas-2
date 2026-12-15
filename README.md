@@ -139,6 +139,13 @@ single-use `/reset-password/?token=…` link valid for `AGRI_RESET_TTL_MINUTES`
 (default 30). Saving the new password signs out every existing session for that
 account. Without SMTP the page reports that reset email is not configured.
 
+Sign-in, registration and both password-reset endpoints share a DB-backed
+throttle: 10 failed attempts per IP and per account/token in 15 minutes by
+default (`AGRI_AUTH_RATE_LIMIT`, `AGRI_AUTH_RATE_WINDOW_SECONDS`). The counters
+live in `auth_rate_limits`, so restarts and extra workers see the same state.
+Behind Railway set `AGRI_PROXY_DEPTH=1` so the real client IP is used instead of
+the proxy address.
+
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
 default) plus shadcn/ui primitives in `apps/web/components/ui/`
 (`Button`, `Card`, `Badge`, `ToggleGroup`, `Table`, `Dialog`, `Input`,

@@ -93,6 +93,13 @@ class Settings:
     smtp_security: str = os.environ.get("AGRI_SMTP_SECURITY", "starttls").strip().lower() or "starttls"
     # How long a reset link stays valid.
     reset_ttl_minutes: int = int(os.environ.get("AGRI_RESET_TTL_MINUTES", "30"))
+    # Shared, DB-backed auth throttle: failures per key before a 429, and the
+    # window they count in. Applies to sign-in, registration and password reset.
+    auth_rate_limit: int = max(1, int(os.environ.get("AGRI_AUTH_RATE_LIMIT", "10")))
+    auth_rate_window_seconds: int = max(60, int(os.environ.get("AGRI_AUTH_RATE_WINDOW_SECONDS", "900")))
+    # Trusted reverse-proxy hops when reading X-Forwarded-For. 0 locally, 1 on
+    # Railway; ProxyFix then uses the proxy's value instead of a client header.
+    proxy_depth: int = max(0, min(5, int(os.environ.get("AGRI_PROXY_DEPTH", "0"))))
 
     cors_origins: tuple[str, ...] = field(default_factory=lambda: _csv("AGRI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
     start_workers: bool = field(default_factory=lambda: _flag("AGRI_START_WORKERS", True))

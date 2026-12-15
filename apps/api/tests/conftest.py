@@ -80,6 +80,9 @@ def settings(tmp_path: Path) -> Settings:
         ws_enabled=False,
         smtp_host="",
         start_workers=False,
+        auth_rate_limit=10,
+        auth_rate_window_seconds=900,
+        proxy_depth=0,
     )
 
 
