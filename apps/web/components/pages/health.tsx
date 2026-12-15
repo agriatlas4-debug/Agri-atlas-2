@@ -13,6 +13,7 @@ import { CamCard, PhotoCard, SoilNow } from "@/components/cards";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmt, dt } from "@/lib/format";
 import { Icon } from "@/lib/icons";
 import { specFor } from "@/lib/spec";
@@ -253,11 +254,16 @@ export function HealthPage() {
             />
             <label className="f">
               Does the plant recover after watering or rain?
-              <select className="inp" name="recover" value={recover} onChange={(event) => setRecover(event.target.value)}>
-                <option value="untested">Not checked yet</option>
-                <option value="yes">Yes, it firms up</option>
-                <option value="no">No, it stays wilted</option>
-              </select>
+              <Select value={recover} onValueChange={setRecover}>
+                <SelectTrigger aria-label="Does the plant recover after watering or rain?">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="untested">Not checked yet</SelectItem>
+                  <SelectItem value="yes">Yes, it firms up</SelectItem>
+                  <SelectItem value="no">No, it stays wilted</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="f">
               Notes{" "}

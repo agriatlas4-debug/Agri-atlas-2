@@ -7,6 +7,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { FarmSettings } from "@agri/contracts";
 import { useEffect, useState } from "react";
 
@@ -125,22 +126,25 @@ export function SettingsPage() {
           </label>
           <label className="f">
             Theme{" "}
-            <select
-              className="inp"
-              name="theme"
+            <Select
               value={form.theme}
-              onChange={(event) => {
-                const value = event.target.value as FarmSettings["theme"];
-                update({ theme: value });
-                commit({ theme: value });
+              onValueChange={(value) => {
+                const theme = value as FarmSettings["theme"];
+                update({ theme });
+                commit({ theme });
               }}
             >
-              {["auto", "light", "dark"].map((theme) => (
-                <option key={theme} value={theme}>
-                  {theme}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="Theme">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(["auto", "light", "dark"] as const).map((theme) => (
+                  <SelectItem key={theme} value={theme}>
+                    {theme}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         </form>
       </Card>
@@ -158,9 +162,14 @@ export function SettingsPage() {
         <form id="srcForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Source{" "}
-            <select className="inp" name="source" defaultValue="http">
-              <option value="http">API ingest (Pi → server → dashboard)</option>
-            </select>
+            <Select name="source" defaultValue="http">
+              <SelectTrigger aria-label="Source">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="http">API ingest (Pi → server → dashboard)</SelectItem>
+              </SelectContent>
+            </Select>
           </label>
           <label className="f" style={{ gridColumn: "span 1" }}>
             Endpoint URL{" "}

@@ -6,6 +6,7 @@
 
 import { StatCard } from "@/components/cards";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PARAMS, P } from "@/lib/config";
 import { fmt } from "@/lib/format";
@@ -38,19 +39,18 @@ export function AnalyticsPage() {
             <Icon name="chart" size={18} /> Sensor history
           </CardTitle>
           <CardActions className="flex-wrap">
-            <select
-              className="inp"
-              id="anaKey"
-              aria-label="Parameter"
-              value={key}
-              onChange={(event) => setChartKey(event.target.value)}
-            >
-              {PARAMS.map((p) => (
-                <option key={p.k} value={p.k}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <Select value={key} onValueChange={setChartKey}>
+              <SelectTrigger id="anaKey" aria-label="Parameter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PARAMS.map((p) => (
+                  <SelectItem key={p.k} value={p.k}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <ToggleGroup
               type="single"
               value={String(chartRange)}

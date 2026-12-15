@@ -12,14 +12,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { createInvite, fetchInvites, revokeInvite, type AuthInvite } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useFarm } from "@/state/farm-provider";
 
+/** Member roles, in the order the API lists them. Shared by both selects. */
+const ROLES = ["Field operator", "Agronomist", "Admin", "Viewer"] as const;
+
 export function UsersPage() {
   const { users, addUser, toggleUser, removeUser } = useFarm();
   const formRef = useRef<HTMLFormElement>(null);
+  const [role, setRole] = useState<string>("Field operator");
   const [invites, setInvites] = useState<AuthInvite[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("Field operator");
@@ -48,10 +53,11 @@ export function UsersPage() {
     void addUser({
       name,
       email: String(data.get("email") ?? "").trim(),
-      role: String(data.get("role") ?? "Field operator"),
+      role,
     })
       .then(() => {
         form.reset();
+        setRole("Field operator");
         toast("User added");
       })
       .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not add user"));
@@ -164,12 +170,18 @@ export function UsersPage() {
           </label>
           <label className="f">
             Role{" "}
-            <select className="inp" name="role">
-              <option>Field operator</option>
-              <option>Agronomist</option>
-              <option>Admin</option>
-              <option>Viewer</option>
-            </select>
+            <Select value={role} onValueChange={setRole}>
+              <SelectTrigger aria-label="Role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLES.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <div>
               <Button variant="primary" id="addUser" type="button" onClick={submit}>
@@ -199,17 +211,18 @@ export function UsersPage() {
           </label>
           <label className="f">
             Role
-            <select
-              className="inp"
-              name="invite-role"
-              value={inviteRole}
-              onChange={(event) => setInviteRole(event.currentTarget.value)}
-            >
-              <option>Field operator</option>
-              <option>Agronomist</option>
-              <option>Admin</option>
-              <option>Viewer</option>
-            </select>
+            <Select value={inviteRole} onValueChange={setInviteRole}>
+              <SelectTrigger aria-label="Invite role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLES.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <div>
             <Button variant="primary" type="submit" disabled={inviteBusy}>
