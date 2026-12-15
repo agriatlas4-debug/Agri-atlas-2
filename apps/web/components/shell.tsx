@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className={`app${open ? " open" : ""}`} id="app">
       <aside className="side" id="side" aria-label="Main navigation">
-        <Link className="brand" href="/" aria-label="Agri-Atlas home" prefetch={false}>
+        <Link className="brand" href="/overview" aria-label="Agri-Atlas dashboard" prefetch={false}>
           <span className="brand-mark">{BRAND_MARK}</span>
           <div>
             <div className="brand-name">

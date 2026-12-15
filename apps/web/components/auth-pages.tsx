@@ -416,7 +416,7 @@ function CreateAccountForm() {
               icon="person"
               placeholder="Choose a username"
               autoComplete="username"
-              pattern="[A-Za-z0-9._-]{3,24}"
+              pattern="[A-Za-z0-9._\-]{3,24}"
               title="Use 3–24 letters, numbers, dots, underscores or hyphens."
               minLength={3}
               required

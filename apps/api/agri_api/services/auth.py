@@ -519,21 +519,26 @@ def register_auth_guards(app) -> None:
         if path.startswith("/_next/") or path in {"/favicon.svg", "/greenhouse-auth.jpg", "/robots.txt"}:
             return None
 
-        if path == "/landing":
-            # Public project page: no session needed, logged-in or not.
+        if path in {"/", "/landing"}:
+            # The exported index.html is the public landing page: no session
+            # needed, logged-in or not. A hosted API has no dashboard of its
+            # own, so it sends visitors to the configured dashboard first.
+            if path == "/" and service.settings.dashboard_url:
+                return redirect(service.settings.dashboard_url)
+            return None
+
+        if request.path.endswith(".html") and request.path.count("/") == 1:
+            # Legacy pre-Next links (/index.html, /overview.html, …) never serve
+            # a page: web.static_or_page answers with a 302 to the clean URL,
+            # which is guarded on the following request. So the redirect itself
+            # must be reachable without a session — otherwise an anonymous
+            # visitor following an old link sees the sign-in form. Deeper paths
+            # (/monitoring/index.html) are exported pages and stay guarded.
             return None
 
         if path in {"/sign-in", "/create-account", "/forgot-password", "/reset-password"}:
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
-                return redirect("/")
-            return None
-
-        if path == "/":
-            # A hosted API has no dashboard of its own: send visitors to Vercel.
-            if service.settings.dashboard_url:
-                return redirect(service.settings.dashboard_url)
-            if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:
-                return redirect("/sign-in/")
+                return redirect("/overview")
             return None
 
         if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:

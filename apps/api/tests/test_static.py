@@ -22,6 +22,14 @@ def test_index_is_served(client, static_site):
     assert response.headers["Cache-Control"] == "no-cache"
 
 
+def test_overview_clean_url_serves_the_dashboard_home(client, static_site):
+    (static_site / "overview").mkdir()
+    (static_site / "overview" / "index.html").write_text("<h1>dashboard home</h1>", encoding="utf-8")
+    response = client.get("/overview")
+    assert response.status_code == 200
+    assert b"dashboard home" in response.data
+
+
 def test_clean_url_serves_the_exported_directory_index(client, static_site):
     response = client.get("/monitoring")
     assert response.status_code == 200
@@ -49,6 +57,7 @@ def test_legacy_html_links_redirect(client):
     assert client.get("/index.html").headers["Location"] == "/"
     assert client.get("/controls.html").headers["Location"] == "/controls"
     assert client.get("/landing.html").headers["Location"] == "/landing"
+    assert client.get("/overview.html").headers["Location"] == "/overview"
 
 
 def test_api_paths_never_fall_through_to_the_spa(client, static_site):

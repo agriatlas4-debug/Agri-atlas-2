@@ -283,9 +283,10 @@ export interface NavPage {
   href: string;
 }
 
-/* Site navigation. Single list used by the sidebar and page titles. */
+/* Site navigation. Single list used by the sidebar and page titles.
+   "/" is the public landing page, so the dashboard home is /overview. */
 export const PAGES: NavPage[] = [
-  { key: "overview", label: "Overview", icon: "home", href: "/" },
+  { key: "overview", label: "Overview", icon: "home", href: "/overview" },
   { key: "monitoring", label: "Monitoring", icon: "gauge", href: "/monitoring" },
   { key: "controls", label: "Controls", icon: "sliders", href: "/controls" },
   { key: "health", label: "Camera & plant health", icon: "cam", href: "/health" },

@@ -27,6 +27,14 @@ import {
 import { Brand } from "@/components/brand";
 import { apiUrl } from "@/lib/api";
 
+/**
+ * Accent rule under a section heading. `--lime` (#B7EE65) is the brand accent;
+ * on the cream page it is only legible as a fill, so it is a bar, never text.
+ */
+function AccentRule() {
+  return <span aria-hidden="true" className="mb-3 block h-1.5 w-10 rounded-full bg-lime" />;
+}
+
 interface LiveStatus {
   history_rows?: number;
   device?: { online?: boolean; last_seen?: string | null; name?: string };
@@ -119,14 +127,14 @@ export function LandingPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3">
           <Brand />
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Landing">
-            <a href="#features">Features</a>
-            <a href="#how">How it works</a>
-            <a href="#sensors">Sensors</a>
-            <a href="#roadmap">Roadmap</a>
+            <a className="no-underline hover:text-leaf" href="#features">Features</a>
+            <a className="no-underline hover:text-leaf" href="#how">How it works</a>
+            <a className="no-underline hover:text-leaf" href="#sensors">Sensors</a>
+            <a className="no-underline hover:text-leaf" href="#roadmap">Roadmap</a>
           </nav>
           <Link
-            href="/sign-in"
-            className="inline-flex items-center gap-2 rounded-full bg-leaf px-4 py-2 text-sm font-semibold text-on-leaf hover:opacity-90"
+            href="/overview"
+            className="inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
           >
             Open dashboard <ArrowRight size={15} aria-hidden="true" />
           </Link>
@@ -137,7 +145,7 @@ export function LandingPage() {
       <section className="bg-leaf text-on-leaf">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-16 lg:grid-cols-2 lg:py-24">
           <div>
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold tracking-wide uppercase">
+            <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-lime px-3 py-1 text-xs font-semibold tracking-wide text-forest uppercase">
               <Sprout size={14} aria-hidden="true" /> Kinigi potato greenhouse · Working prototype
             </p>
             <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl">
@@ -150,14 +158,14 @@ export function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                href="/sign-in"
-                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-leaf hover:opacity-90"
+                href="/overview"
+                className="inline-flex items-center gap-2 rounded-full bg-lime px-6 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
               >
                 Open the live dashboard <ArrowRight size={16} aria-hidden="true" />
               </Link>
               <a
                 href="#how"
-                className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3 font-semibold hover:bg-white/10"
+                className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3 font-semibold no-underline hover:bg-white/10"
               >
                 How it works
               </a>
@@ -196,7 +204,7 @@ export function LandingPage() {
                   <p className="mt-1 text-lg font-bold">
                     {LABEL_TEXT[last.label ?? ""] ?? last.label}
                     {typeof last.confidence === "number" ? (
-                      <span className="ml-2 text-sm font-semibold text-leaf">
+                      <span className="ml-2 rounded-full bg-lime px-2 py-0.5 text-xs font-bold text-forest">
                         {Math.round(last.confidence * 100)}%
                       </span>
                     ) : null}
@@ -211,7 +219,7 @@ export function LandingPage() {
                 </p>
               )}
               <p className="mt-2 flex items-center gap-2 text-sm text-foreground/70">
-                <span className={`inline-block h-2 w-2 rounded-full ${deviceOnline ? "bg-leaf-2" : "bg-red-500"}`} aria-hidden="true" />
+                <span className={`inline-block h-2 w-2 rounded-full ${deviceOnline ? "bg-good" : "bg-crit"}`} aria-hidden="true" />
                 {status
                   ? deviceOnline
                     ? `Greenhouse device online · ${status.history_rows ?? 0} readings stored`
@@ -225,7 +233,10 @@ export function LandingPage() {
 
       {/* ---------------------------------------------------------- problem */}
       <section className="mx-auto max-w-6xl px-5 py-16">
-        <h2 className="text-3xl font-bold">Why Kinigi potatoes need this</h2>
+        <h2 className="text-3xl font-bold">
+          <AccentRule />
+          Why Kinigi potatoes need this
+        </h2>
         <div className="mt-8 grid gap-5 md:grid-cols-3">
           {[
             {
@@ -241,7 +252,7 @@ export function LandingPage() {
               body: "Heat spikes at tuber initiation or humidity above 85% invites disease. Automated ventilation, shade and misting react in minutes — at night and on weekends too.",
             },
           ].map((c) => (
-            <article key={c.title} className="rounded-2xl border border-black/10 bg-soil-bg p-6">
+            <article key={c.title} className="rounded-2xl border border-black/10 bg-card p-6">
               <h3 className="text-lg font-bold">{c.title}</h3>
               <p className="mt-2 text-sm/6 text-foreground/75">{c.body}</p>
             </article>
@@ -250,13 +261,16 @@ export function LandingPage() {
       </section>
 
       {/* ---------------------------------------------------------- features */}
-      <section id="features" className="border-y border-black/10 bg-soil-bg/60">
+      <section id="features" className="border-y border-black/10">
         <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="text-3xl font-bold">What the prototype does today</h2>
+          <h2 className="text-3xl font-bold">
+            <AccentRule />
+            What the prototype does today
+          </h2>
           <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f) => (
-              <article key={f.title} className="rounded-2xl border border-black/10 bg-background p-6">
-                <span className="inline-flex rounded-xl bg-leaf p-2.5 text-on-leaf">
+              <article key={f.title} className="rounded-2xl border border-black/10 bg-card p-6">
+                <span className="inline-flex rounded-xl bg-lime p-2.5 text-forest">
                   <f.icon size={20} aria-hidden="true" />
                 </span>
                 <h3 className="mt-4 text-lg font-bold">{f.title}</h3>
@@ -269,7 +283,10 @@ export function LandingPage() {
 
       {/* ------------------------------------------------------- how it works */}
       <section id="how" className="mx-auto max-w-6xl px-5 py-16">
-        <h2 className="text-3xl font-bold">How it works</h2>
+        <h2 className="text-3xl font-bold">
+          <AccentRule />
+          How it works
+        </h2>
         <ol className="mt-8 grid gap-5 md:grid-cols-3">
           {[
             {
@@ -289,7 +306,7 @@ export function LandingPage() {
             },
           ].map((s) => (
             <li key={s.step} className="rounded-2xl border border-black/10 p-6">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-leaf text-lg font-bold text-on-leaf">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-lime text-lg font-bold text-forest">
                 {s.step}
               </span>
               <h3 className="mt-4 text-lg font-bold">{s.title}</h3>
@@ -300,19 +317,22 @@ export function LandingPage() {
       </section>
 
       {/* ----------------------------------------------------------- sensors */}
-      <section id="sensors" className="border-y border-black/10 bg-soil-bg/60">
+      <section id="sensors" className="border-y border-black/10">
         <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="text-3xl font-bold">Sensors — honest by design</h2>
+          <h2 className="text-3xl font-bold">
+            <AccentRule />
+            Sensors — honest by design
+          </h2>
           <p className="mt-3 max-w-3xl text-foreground/75">
             Every channel in the dashboard either comes from a real sensor or shows “No data”.
             There is no simulator in production.
           </p>
-          <ul className="mt-8 divide-y divide-black/10 rounded-2xl border border-black/10 bg-background">
+          <ul className="mt-8 divide-y divide-black/10 rounded-2xl border border-black/10 bg-card">
             {SENSORS.map((s) => (
               <li key={s.name} className="flex flex-wrap items-center gap-3 px-5 py-4">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                    s.state === "live" ? "bg-leaf text-on-leaf" : s.state === "wiring" ? "bg-amber-100 text-amber-900" : "bg-black/5 text-foreground/60"
+                    s.state === "live" ? "bg-lime text-forest" : s.state === "wiring" ? "bg-warn-bg text-warn" : "bg-black/5 text-foreground/60"
                   }`}
                 >
                   {s.state === "live" ? <Check size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
@@ -328,7 +348,10 @@ export function LandingPage() {
 
       {/* ----------------------------------------------------------- roadmap */}
       <section id="roadmap" className="mx-auto max-w-6xl px-5 py-16">
-        <h2 className="text-3xl font-bold">Roadmap</h2>
+        <h2 className="text-3xl font-bold">
+          <AccentRule />
+          Roadmap
+        </h2>
         <div className="mt-8 grid gap-5 md:grid-cols-2">
           {[
             {
@@ -367,8 +390,8 @@ export function LandingPage() {
             Sign in to the live dashboard — readings, camera verdicts, forecasts and controls in one place.
           </p>
           <Link
-            href="/sign-in"
-            className="mt-7 inline-flex items-center gap-2 rounded-full bg-white px-7 py-3 font-semibold text-leaf hover:opacity-90"
+            href="/overview"
+            className="mt-7 inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
           >
             Open the dashboard <ArrowRight size={16} aria-hidden="true" />
           </Link>
@@ -381,9 +404,9 @@ export function LandingPage() {
           <Brand />
           <p>Smart greenhouse monitoring for Kinigi potatoes — prototype built on Raspberry Pi edge computing.</p>
           <nav className="flex gap-5" aria-label="Footer">
-            <a href="#features">Features</a>
-            <a href="#how">How it works</a>
-            <Link href="/sign-in">Dashboard</Link>
+            <a className="no-underline hover:text-leaf" href="#features">Features</a>
+            <a className="no-underline hover:text-leaf" href="#how">How it works</a>
+            <Link className="no-underline hover:text-leaf" href="/overview">Dashboard</Link>
           </nav>
         </div>
       </footer>

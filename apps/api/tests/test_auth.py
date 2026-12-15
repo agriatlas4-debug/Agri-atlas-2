@@ -151,9 +151,14 @@ def test_viewer_cannot_issue_invites(client, app):
 
 def test_dashboard_api_and_pages_require_a_session(anon_client, settings):
     assert anon_client.get("/api/settings").status_code == 401
-    response = anon_client.get("/")
-    assert response.status_code == 302
-    assert response.headers["Location"] == "/sign-in/"
+
+    # "/" is the public landing page (index.html), so the dashboard home is
+    # /overview and that is what bounces an anonymous visitor.
+    landing = anon_client.get("/")
+    assert landing.status_code != 302
+    protected = anon_client.get("/overview")
+    assert protected.status_code == 302
+    assert protected.headers["Location"] == "/sign-in/"
 
     signin_page = settings.static_dir / "sign-in"
     signin_page.mkdir(parents=True)
@@ -403,11 +408,23 @@ def test_reset_endpoints_require_allowed_origin_and_new_pages_are_public(app, se
     assert signed_in.post("/api/auth/register", json=_registration_payload()).status_code == 201
     redirected = signed_in.get("/forgot-password/")
     assert redirected.status_code == 302
-    assert redirected.headers["Location"] == "/"
+    assert redirected.headers["Location"] == "/overview"
 
 
 def test_landing_page_is_public_for_anonymous_visitors(anon_client):
-    """/landing is the public project page: no session, no sign-in redirect."""
-    response = anon_client.get("/landing/")
-    assert response.status_code != 302
-    assert "/sign-in" not in response.headers.get("Location", "")
+    """The index page hosts the landing page: no session, no sign-in redirect."""
+    for path in ("/", "/landing/"):
+        response = anon_client.get(path)
+        assert response.status_code != 302, path
+        assert "/sign-in" not in response.headers.get("Location", ""), path
+
+    # Legacy links redirect to the clean URL before any session is needed; the
+    # guarded page is what the visitor lands on next.
+    index = anon_client.get("/index.html")
+    assert index.status_code == 302
+    assert index.headers["Location"] == "/"
+
+    # Exported pages are still behind the session, however they are addressed.
+    direct = anon_client.get("/monitoring/index.html")
+    assert direct.status_code == 302
+    assert direct.headers["Location"] == "/sign-in/"

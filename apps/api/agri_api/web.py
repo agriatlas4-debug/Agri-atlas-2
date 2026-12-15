@@ -19,6 +19,7 @@ from .context import get_settings
 
 # Keep in sync with @agri/contracts PAGES.
 CLEAN_URLS = {
+    "overview",
     "landing",
     "monitoring",
     "controls",

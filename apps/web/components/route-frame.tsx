@@ -10,8 +10,14 @@ import { AuthProvider, useAuth } from "@/state/auth-provider";
 
 const AUTH_PATHS = new Set(["/sign-in", "/create-account", "/forgot-password", "/reset-password"]);
 
-/** Public marketing page: rendered bare, no session, no app shell. */
-const PUBLIC_PATHS = new Set(["/landing"]);
+/**
+ * Public pages, rendered bare: no session, no app shell. "/" is the exported
+ * index.html (the landing page) and /landing is its old alias.
+ */
+const PUBLIC_PATHS = new Set(["/", "/landing"]);
+
+/** Where a signed-in user belongs: the dashboard home. */
+const DASHBOARD_HOME = "/overview";
 
 /**
  * Routes that still build but are not part of the product any more. No nav
@@ -25,6 +31,42 @@ const AUTO_RETRY_SECONDS = 5;
 
 /** Heading (and tab title) for the unreachable-server screen. */
 const SERVER_ERROR_TITLE = "Can't reach the farm server";
+
+/**
+ * Keep the tab title on `title` while the caller is mounted.
+ *
+ * Setting `document.title` once is not enough — Next.js owns the <title>
+ * element and its metadata commit overwrites a direct assignment — but
+ * rendering our own <title> leaves two of them in the head. So the value is
+ * re-asserted whenever the head changes, and the write is skipped when it
+ * already matches, which keeps the observer from looping.
+ */
+function useDocumentTitle(title: string | null) {
+  useEffect(() => {
+    if (!title) return;
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [title]);
+}
+
+function ServerDownScreen(props: { countdown: number; retrying: boolean; onRetry: () => void }) {
+  useDocumentTitle(`${SERVER_ERROR_TITLE} — Agri-Atlas`);
+  return (
+    <StatusScreen
+      state="error"
+      title={SERVER_ERROR_TITLE}
+      description="Check that the greenhouse server is powered and on the same network, then try again."
+      countdown={props.countdown}
+      retrying={props.retrying}
+      onRetry={props.onRetry}
+    />
+  );
+}
 
 export function RouteFrame({ children }: { children: ReactNode }) {
   return (
@@ -68,29 +110,18 @@ function RouteContent({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    if (authRoute && user) router.replace("/");
+    if (authRoute && user) router.replace(DASHBOARD_HOME);
     else if (!authRoute && !publicRoute && !user && !error) router.replace("/sign-in/");
   }, [authRoute, error, publicRoute, ready, router, user]);
 
   useEffect(() => {
     if (!ready || authRoute || !user) return;
-    if (HIDDEN_PATHS.has(path) || (path === "/users" && user.role !== "Admin")) router.replace("/");
+    if (HIDDEN_PATHS.has(path) || (path === "/users" && user.role !== "Admin")) router.replace(DASHBOARD_HOME);
   }, [authRoute, path, ready, router, user]);
 
   // A fresh failure restarts the retry budget.
   useEffect(() => {
     if (error) setAttempts(0);
-  }, [error]);
-
-  // While the error screen is up, the tab must not keep the underlying page's
-  // title (e.g. "Overview — Agri-Atlas"); restore it once the error clears.
-  useEffect(() => {
-    if (!error) return;
-    const previous = document.title;
-    document.title = `${SERVER_ERROR_TITLE} — Agri-Atlas`;
-    return () => {
-      document.title = previous;
-    };
   }, [error]);
 
   // Retry on a timer instead of leaving the user at a dead end, then stop so a
@@ -112,6 +143,8 @@ function RouteContent({ children }: { children: ReactNode }) {
     };
   }, [attempts, error, retry, retrying]);
 
+  // Public pages render their own <title> through route metadata; nothing in
+  // the shell may run for them.
   if (publicRoute) {
     return <>{children}</>;
   }
@@ -127,16 +160,7 @@ function RouteContent({ children }: { children: ReactNode }) {
       );
     }
     if (error) {
-      return (
-        <StatusScreen
-          state="error"
-          title={SERVER_ERROR_TITLE}
-          description="Check that the greenhouse server is powered and on the same network, then try again."
-          countdown={countdown}
-          retrying={retrying}
-          onRetry={manualRetry}
-        />
-      );
+      return <ServerDownScreen countdown={countdown} retrying={retrying} onRetry={manualRetry} />;
     }
     return (
       <>
@@ -150,16 +174,7 @@ function RouteContent({ children }: { children: ReactNode }) {
 
   if (!ready || !user) {
     if (error) {
-      return (
-        <StatusScreen
-          state="error"
-          title={SERVER_ERROR_TITLE}
-          description="Check that the greenhouse server is powered and on the same network, then try again."
-          countdown={countdown}
-          retrying={retrying}
-          onRetry={manualRetry}
-        />
-      );
+      return <ServerDownScreen countdown={countdown} retrying={retrying} onRetry={manualRetry} />;
     }
     return (
       <StatusScreen

@@ -322,9 +322,9 @@ export const API = {
   authInvites: "/api/auth/invites",
 } as const;
 
-/** Pages served by the Next.js static export. */
+/** Pages served by the Next.js static export. "/" is the public landing page. */
 export const PAGES = [
-  { key: "overview", label: "Overview", href: "/" },
+  { key: "overview", label: "Overview", href: "/overview" },
   { key: "monitoring", label: "Monitoring", href: "/monitoring" },
   { key: "controls", label: "Controls", href: "/controls" },
   { key: "health", label: "Camera & plant health", href: "/health" },
