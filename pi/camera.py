@@ -158,6 +158,27 @@ def _release_csi():
                 pass
 
 
+def hold_csi():
+    """Keep the CSI camera open between captures (no 1.5s reopen/settle wait).
+
+    Returns True when the shared camera is held. The agent holds one
+    reference for its lifetime; captures then skip the cold-start sleep.
+    """
+    if CAMERA_BACKEND not in ("csi", "auto"):
+        return False
+    try:
+        _acquire_csi((1280, 960))
+        return True
+    except Exception as exc:  # noqa: BLE001 - capture_image() will retry/report later
+        print(f"[camera] warm hold unavailable ({exc}); captures will cold-start")
+        return False
+
+
+def release_csi():
+    """Drop one held CSI reference (see hold_csi)."""
+    _release_csi()
+
+
 def _picamera2_frames(max_fps=10, zoom=STREAM_ZOOM):
     """Yield JPEG frames from the Pi CSI camera (currently the live camera)."""
     base_w, base_h = 1280, 960

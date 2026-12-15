@@ -35,6 +35,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 import uuid
 from urllib import error as urlerror
@@ -67,6 +68,15 @@ def _post_json(base, path, payload, token, timeout):
     if token:
         headers["X-Agri-Device-Token"] = token
     req = urlrequest.Request(base.rstrip("/") + path, data=body, headers=headers, method="POST")
+    with urlrequest.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8") or "{}")
+
+
+def _get_json(base, path, token, timeout):
+    headers = {}
+    if token:
+        headers["X-Agri-Device-Token"] = token
+    req = urlrequest.Request(base.rstrip("/") + path, headers=headers, method="GET")
     with urlrequest.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8") or "{}")
 
@@ -170,6 +180,8 @@ class Agent:
         self._last_vision = 0.0
         self._classifier = None
         self._relays_off = True
+        self._photo_lock = threading.Lock()
+        self._watch_stop = threading.Event()
 
     # ------------------------------------------------------------------ network
 
@@ -254,7 +266,19 @@ class Agent:
         return self._classifier
 
     def photo_check(self) -> bool:
-        """Capture, classify on the Pi, and post the result with the frame."""
+        """Capture, classify on the Pi, and post the result with the frame.
+
+        Guarded so the ingest tick and the long-poll watcher thread cannot
+        capture at the same time; a duplicate trigger while busy is dropped.
+        """
+        if not self._photo_lock.acquire(blocking=False):
+            return False
+        try:
+            return self._photo_check_locked()
+        finally:
+            self._photo_lock.release()
+
+    def _photo_check_locked(self) -> bool:
         self._last_vision = time.monotonic()
         try:
             image = camera.capture_image()
@@ -285,11 +309,31 @@ class Agent:
             _log(f"photo check failed ({exc})")
             return False
 
+    def _vision_watcher(self):
+        """Long-poll for dashboard photo requests so checks start immediately
+        instead of waiting for the next ingest tick to deliver the flag."""
+        while not self._watch_stop.is_set():
+            try:
+                result = _get_json(
+                    self.base, "/api/vision/request/pending?wait=25", self.token, timeout=35
+                )
+            except Exception:  # noqa: BLE001 - watcher failures never block sampling
+                self._watch_stop.wait(5)
+                continue
+            if result.get("requested"):
+                _log("photo check requested (long-poll)")
+                self.photo_check()
+
     # --------------------------------------------------------------------- loop
 
     def run(self, once=False) -> int:
         """Loop forever, or run one tick and return a shell exit code."""
         _log(f"posting to {self.base} as {self.device}")
+        if self.use_vision and not once:
+            # Warm camera (no cold-start settle delay) + long-poll watcher so
+            # a dashboard photo request is acted on within ~a second.
+            camera.hold_csi()
+            threading.Thread(target=self._vision_watcher, name="vision-watcher", daemon=True).start()
         failed = False
         while True:
             try:
@@ -309,6 +353,9 @@ class Agent:
                 time.sleep(self.interval)
             except KeyboardInterrupt:
                 break
+        self._watch_stop.set()
+        if self.use_vision and not once:
+            camera.release_csi()
         controller.all_off()
         return 0
 

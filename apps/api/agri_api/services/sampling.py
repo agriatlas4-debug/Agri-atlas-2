@@ -48,6 +48,7 @@ class Runtime:
         self.store = store
         self.models = ModelRegistry(settings.root)
         self.lock = threading.RLock()
+        self._vision_cond = threading.Condition(self.lock)
         self.readings: dict[str, Any] = {}
         self.actuators: dict[str, Any] = rules.blank()
         self.overrides: dict[str, str] = store.overrides()
@@ -284,8 +285,19 @@ class Runtime:
     # --------------------------------------------------------------------- vision
 
     def request_vision(self) -> None:
-        """Ask the Pi for a photo check on its next ingest."""
-        self._vision_requested = True
+        """Ask the Pi for a photo check. Delivered immediately to a Pi that is
+        long-polling /api/vision/request/pending, else on its next ingest."""
+        with self._vision_cond:
+            self._vision_requested = True
+            self._vision_cond.notify_all()
+
+    def wait_vision_request(self, timeout: float) -> bool:
+        """Block up to `timeout` seconds for a photo request; consume it if set."""
+        with self._vision_cond:
+            if not self._vision_cond.wait_for(lambda: self._vision_requested, timeout=timeout):
+                return False
+            self._vision_requested = False
+            return True
 
     def store_vision(self, result: dict[str, Any], jpeg: bytes | None) -> dict[str, Any]:
         """Persist a classification the Pi ran, with the frame it came from."""

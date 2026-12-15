@@ -9,7 +9,11 @@ The camera lives on the Pi, so the API never opens one:
     GET  /api/vision/latest   the newest classification the Pi posted.
     GET  /api/vision/frame    the newest JPEG snapshot (empty 204 before the
                               first one).
-    POST /api/vision/request  ask the Pi for a fresh check on its next ingest.
+    POST /api/vision/request  ask the Pi for a fresh check.
+    GET  /api/vision/request/pending?wait=25
+                              Pi long-poll: blocks until a check is requested
+                              (device token), so photos respond in ~seconds
+                              instead of waiting for the next ingest.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request
 
 from ..context import get_auth, get_cloudinary, get_runtime, get_store
-from ..services.validation import require_text, validate_confidence, validate_probs
+from ..services.validation import parse_query_int, require_text, validate_confidence, validate_probs
 
 bp = Blueprint("vision", __name__, url_prefix="/api/vision")
 
@@ -191,3 +195,16 @@ def frame() -> Response:
 def request_check() -> Any:
     get_runtime().request_vision()
     return jsonify({"ok": True, "queued": True})
+
+
+@bp.get("/request/pending")
+def request_pending() -> Any:
+    """Long-poll (device token): hold up to ?wait= seconds for a photo request."""
+    if not get_auth().device_authorized():
+        return jsonify({"ok": False, "error": "invalid or missing device token"}), 401
+    try:
+        wait = parse_query_int(request.args.get("wait"), "Wait", minimum=0, maximum=30, default=25)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    requested = get_runtime().wait_vision_request(float(wait))
+    return jsonify({"ok": True, "requested": requested})

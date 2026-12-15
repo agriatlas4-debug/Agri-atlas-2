@@ -1,6 +1,8 @@
 """Vision endpoints: the Pi posts results, the dashboard reads them."""
 
 import io
+import threading
+import time
 
 
 def test_latest_and_frame_are_empty_before_the_first_check(client):
@@ -130,6 +132,42 @@ def test_uploaded_photo_rejects_non_image_content(client, runtime, monkeypatch):
     monkeypatch.setattr(runtime.models, "classifier", fail_classifier)
     response = client.post("/api/vision", data=b"not an image", headers={"Content-Type": "text/plain"})
     assert response.status_code == 400
+
+
+def test_vision_request_pending_long_poll(client, anonymous_client):
+    headers = {"X-Agri-Device-Token": "test-ingest"}
+    assert anonymous_client.get("/api/vision/request/pending?wait=0", headers=headers).get_json() == {
+        "ok": True,
+        "requested": False,
+    }
+    assert client.post("/api/vision/request").get_json()["queued"] is True
+    assert anonymous_client.get("/api/vision/request/pending?wait=0", headers=headers).get_json() == {
+        "ok": True,
+        "requested": True,
+    }
+    # Consumed: the next poll reports nothing pending.
+    assert anonymous_client.get("/api/vision/request/pending?wait=0", headers=headers).get_json()["requested"] is False
+
+
+def test_vision_request_pending_requires_device_token_and_valid_wait(client):
+    assert client.get("/api/vision/request/pending?wait=0", headers={"X-Agri-Device-Token": "wrong"}).status_code == 401
+    headers = {"X-Agri-Device-Token": "test-ingest"}
+    assert client.get("/api/vision/request/pending?wait=nope", headers=headers).status_code == 400
+    assert client.get("/api/vision/request/pending?wait=99", headers=headers).status_code == 400
+
+
+def test_wait_vision_request_wakes_immediately(runtime):
+    def ask():
+        time.sleep(0.2)
+        runtime.request_vision()
+
+    thread = threading.Thread(target=ask)
+    started = time.monotonic()
+    thread.start()
+    assert runtime.wait_vision_request(5) is True
+    assert time.monotonic() - started < 2
+    thread.join()
+    assert runtime.wait_vision_request(0) is False
 
 
 def test_vision_frames_are_pruned_to_the_newest_50(store):

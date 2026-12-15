@@ -851,8 +851,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       await api.requestPhotoCheck();
       // The Pi answers on its next ingest; poll briefly so the result appears
       // without the operator refreshing the page.
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
         const next = normalizeVisionRecord(await api.fetchLatestVision().catch(() => null));
         if (next && next.t !== before) {
           setLatestVision(next);

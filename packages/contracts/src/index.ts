@@ -440,6 +440,7 @@ export const API = {
   visionLatest: "/api/vision/latest",
   visionFrame: "/api/vision/frame",
   visionRequest: "/api/vision/request",
+  visionRequestPending: "/api/vision/request/pending",
   model: "/api/model",
   modelStatus: "/api/model/status",
   modelTrainingData: "/api/model/training-data",
