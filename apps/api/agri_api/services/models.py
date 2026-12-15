@@ -6,6 +6,7 @@ sensor endpoints.
 """
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from pathlib import Path
@@ -65,6 +66,17 @@ class ModelRegistry:
                 self._vision_error = str(exc)
                 raise RuntimeError(f"Vision model failed to load: {exc}") from exc
             return self._classifier
+
+    def vision_classes(self) -> list[str]:
+        """Class names baked into the deployed vision model metadata, if present."""
+        meta_path = self.vision_model / "vision_meta.json"
+        try:
+            classes = json.loads(meta_path.read_text(encoding="utf-8")).get("classes")
+        except Exception:  # noqa: BLE001 - metadata is informational only
+            return []
+        if not isinstance(classes, list):
+            return []
+        return [str(item) for item in classes if str(item).strip()]
 
     def status(self) -> dict[str, bool]:
         return {

@@ -266,6 +266,14 @@ export interface PlantHealthRisk {
   horizons: Partial<Record<ForecastHorizon, PlantRiskHorizon>>;
 }
 
+export interface PlantHealthClassification {
+  label: string | null;
+  top: string | null;
+  confidence: number | null;
+  low_confidence: boolean;
+  condition: string;
+}
+
 /** `GET /api/plant-health` — leaf result and forecast risk, either half may be missing. */
 export type PlantHealthResponse =
   | {
@@ -280,13 +288,18 @@ export type PlantHealthResponse =
       vision: {
         available: true;
         label: string;
+        top?: string | null;
         confidence: number | null;
+        condition?: string;
+        low_confidence?: boolean;
         t: string;
         detected: boolean;
         has_frame: boolean;
       } | null;
       risk: PlantHealthRisk;
+      classification?: PlantHealthClassification;
       detected: boolean;
+      possible_disease?: boolean;
       advice: string;
     }
   | {
@@ -295,6 +308,49 @@ export type PlantHealthResponse =
       forecast: { available: false; error: string | null };
       vision: null;
     };
+
+/* --------------------------------------------------------------------- model */
+
+export interface VisionTrainingReadiness {
+  weak_labels: boolean;
+  note: string;
+  target_classes: string[];
+  min_per_class: number;
+  total: number;
+  counts: Record<string, number>;
+  classes: Record<string, { count: number; required: number; ready: boolean; missing: number }>;
+  other_counts: Record<string, number>;
+  ready_classes: string[];
+  missing_classes: string[];
+  ready: boolean;
+}
+
+/** `GET /api/model` (alias `/api/v1/model`) — deployed model capabilities. */
+export interface ModelStatusResponse {
+  ok: boolean;
+  model_api_version: number;
+  models: { forecast: boolean; vision: boolean };
+  forecast: {
+    available: boolean;
+    bundle: string;
+    targets: ForecastTarget[];
+    horizons: ForecastHorizon[];
+    endpoint: string;
+  };
+  vision: {
+    available: boolean;
+    classes: string[];
+    confidence_threshold: number;
+    endpoint: string;
+    pi_result_endpoint: string;
+  };
+  suggestions: {
+    plant_health_endpoint: string;
+    mode: string;
+    disease_risk: string;
+  };
+  training_data: VisionTrainingReadiness;
+}
 
 /* -------------------------------------------------------------- farm records */
 
@@ -377,6 +433,11 @@ export const API = {
   visionLatest: "/api/vision/latest",
   visionFrame: "/api/vision/frame",
   visionRequest: "/api/vision/request",
+  model: "/api/model",
+  modelStatus: "/api/model/status",
+  modelTrainingData: "/api/model/training-data",
+  modelTrainingImages: "/api/model/training-data/images",
+  modelV1: "/api/v1/model",
   health: "/api/health",
   ingest: "/api/ingest",
   device: "/api/device",

@@ -66,6 +66,38 @@ def test_combine_keeps_camera_and_climate_separate():
     assert "visible" in fused["advice"]
 
 
+def test_combine_early_blight_has_its_own_advice():
+    fused = combine({"label": "early_blight", "confidence": 0.9}, None)
+    assert fused["classification"]["condition"] == "early_blight"
+    assert fused["detected"] is True
+    assert "Early blight is visible" in fused["advice"]
+    assert "Late blight is visible" not in fused["advice"]
+
+
+def test_combine_low_confidence_disease_is_possible_not_confirmed():
+    fused = combine({"label": "uncertain", "top": "late_blight", "confidence": 0.45}, None)
+    assert fused["classification"]["condition"] == "uncertain"
+    assert fused["classification"]["low_confidence"] is True
+    assert fused["detected"] is False
+    assert fused["possible_disease"] is True
+    assert "Possible late blight" in fused["advice"]
+    assert "well-lit" in fused["advice"]
+
+
+@pytest.mark.parametrize(
+    "label,text",
+    [
+        ("early_stress", "Early water stress is visible"),
+        ("advanced_stress", "irrigate now"),
+    ],
+)
+def test_combine_stress_labels_have_stress_advice(label, text):
+    fused = combine({"label": label, "confidence": 0.8}, None)
+    assert fused["classification"]["condition"] == label
+    assert fused["detected"] is False
+    assert text in fused["advice"]
+
+
 def test_combine_uses_worst_horizon():
     forecast = {
         "ok": True,

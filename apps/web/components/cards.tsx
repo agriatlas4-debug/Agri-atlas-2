@@ -8,8 +8,8 @@
    the crop-cycle strip, chart wrapper, photo result panels — keep their CSS.
    ========================================================================== */
 
-import type { AlertEvent, PlantRiskLevel, SensorChannel } from "@agri/contracts";
-import { useEffect, useState } from "react";
+import type { AlertEvent, PlantHealthResponse, PlantRiskLevel, SensorChannel } from "@agri/contracts";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { ACTUATORS, CYCLE_END, ON_WORD, P, STAGES, param } from "@/lib/config";
 import { fmt, LVL_TXT, tm } from "@/lib/format";
@@ -742,6 +742,18 @@ const RISK_TEXT: Record<PlantRiskLevel, string> = {
   unknown: "text-ink-3",
 };
 
+function diseaseBadge(plantHealth: PlantHealthResponse): ReactNode {
+  if (!plantHealth.ok) return null;
+  const condition = plantHealth.classification?.condition;
+  if (plantHealth.detected) {
+    return <Badge tone="crit">{condition === "early_blight" ? "Early blight detected" : "Late blight detected"}</Badge>;
+  }
+  if (plantHealth.possible_disease) return <Badge tone="warn">Possible disease — low confidence</Badge>;
+  if (condition === "early_stress") return <Badge tone="warn">Early water stress</Badge>;
+  if (condition === "advanced_stress") return <Badge tone="crit">Advanced water stress</Badge>;
+  return null;
+}
+
 /**
  * Fused late-blight risk: the forecast microclimate and the newest leaf photo
  * in one verdict. The two halves stay separate underneath (the camera cannot
@@ -800,7 +812,7 @@ export function DiseaseRiskBand() {
         <span className={cn("text-[22px] leading-tight font-bold", RISK_TEXT[level])}>{RISK_WORD[level]}</span>
         {risk.horizon && !stale ? <Badge tone={RISK_TONE[level]}>Next {risk.horizon}</Badge> : null}
         {stale ? <Badge tone="none">Stale</Badge> : null}
-        {plantHealth.detected ? <Badge tone="crit">Late blight detected</Badge> : null}
+        {diseaseBadge(plantHealth)}
       </div>
 
       {forecastReady && !stale ? (
@@ -859,7 +871,7 @@ export function DiseaseRiskLine() {
       <span className={cn("size-2 rounded-full bg-current", RISK_TEXT[level])} />
       <span className={cn("font-semibold", RISK_TEXT[level])}>Disease risk {RISK_WORD[level].toLowerCase()}</span>
       {plantHealth.risk.horizon ? <span className="muted">next {plantHealth.risk.horizon}</span> : null}
-      {plantHealth.detected ? <Badge tone="crit">Late blight detected</Badge> : null}
+      {diseaseBadge(plantHealth)}
       <a href="/health" className="ml-auto text-[12.5px] font-semibold text-leaf hover:underline">
         Plant health
       </a>

@@ -52,10 +52,20 @@ TABLES = [
     "inspections",
     "actuator_overrides",
     "vision_frames",
+    "vision_training_images",
 ]
 
 # Tables whose id column is an identity column in PostgreSQL.
-IDENTITY_TABLES = ["stock_items", "users", "auth_accounts", "auth_invites", "alerts", "inspections", "vision_frames"]
+IDENTITY_TABLES = [
+    "stock_items",
+    "users",
+    "auth_accounts",
+    "auth_invites",
+    "alerts",
+    "inspections",
+    "vision_frames",
+    "vision_training_images",
+]
 
 
 def quote(name: str) -> str:

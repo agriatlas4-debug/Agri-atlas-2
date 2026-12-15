@@ -25,6 +25,16 @@ T_OPT = (15.0, 22.0)
 
 RANK = {"unknown": -1, "low": 0, "moderate": 1, "high": 2}
 HORIZONS = ("1h", "3h")
+DISEASE_LABELS = {"early_blight", "late_blight"}
+STRESS_LABELS = {"early_stress", "advanced_stress"}
+CONFIDENCE_THRESHOLD = 0.6
+_LABEL_WORDS = {
+    "healthy": "healthy leaf",
+    "early_blight": "early blight",
+    "late_blight": "late blight",
+    "early_stress": "early water stress",
+    "advanced_stress": "advanced water stress",
+}
 
 
 def _num(value: Any) -> float | None:
@@ -63,27 +73,93 @@ def late_blight_risk(rh: Any, air_temp: Any) -> dict[str, Any]:
             "airTemp": round(air_temp, 1), "reason": reason}
 
 
-def _advice(detected: bool, level: str, has_forecast: bool, has_vision: bool) -> str:
-    if detected and not has_forecast:
-        return ("Late blight is visible: remove affected leaves now and start a protectant. "
-                "No forecast is available yet, so keep checking the plants with photos.")
-    if detected and level == "high":
-        return ("Late blight is visible and the next hours stay favourable: remove affected "
-                "leaves now, start a protectant and keep fans and the dehumidifier running.")
-    if detected:
-        return ("Late blight is visible but conditions are drying out: remove affected leaves, "
-                "keep fans running and re-check neighbouring plants.")
+def _classification(vision: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalise a stored vision record into a label + confidence verdict."""
+    if not vision:
+        return {"label": None, "top": None, "confidence": None, "low_confidence": False, "condition": "unknown"}
+    label = str(vision.get("label") or "").strip()
+    top = str(vision.get("top") or label).strip()
+    confidence = _num(vision.get("confidence"))
+    if confidence is not None:
+        confidence = max(0.0, min(1.0, confidence))
+    low_confidence = confidence is not None and confidence < CONFIDENCE_THRESHOLD
+    if not label or label == "uncertain" or low_confidence:
+        condition = "uncertain"
+    else:
+        condition = label
+    return {
+        "label": label or None,
+        "top": top or None,
+        "confidence": confidence,
+        "low_confidence": low_confidence,
+        "condition": condition,
+    }
+
+
+def _advice(classification: dict[str, Any], level: str, has_forecast: bool, has_vision: bool) -> str:
+    condition = str(classification.get("condition") or "unknown")
+    top = str(classification.get("top") or "")
+
     if not has_vision:
         return (f"No leaf photo yet, so this is the forecast risk only ({level}): request a "
                 "photo check to confirm what is actually on the plants.")
-    if level == "high":
-        return ("No disease seen yet, but high humidity over the next hours favours late blight: "
-                "vent and dehumidify early, and check the lower leaves in the morning.")
-    if not has_forecast:
-        return ("No forecast available yet, so disease risk is unknown: the photo result stands "
-                "on its own until the sensor history is long enough.")
-    return ("No disease seen and conditions do not favour late blight: keep the routine check "
-            "and re-photograph after any wet spell.")
+
+    if condition == "uncertain" or classification.get("low_confidence"):
+        top_word = _LABEL_WORDS.get(top, "a leaf problem")
+        base = (
+            f"Possible {top_word} pattern, but the photo confidence is low: "
+            "take a closer, well-lit photo of one leaf and confirm in the field."
+            if top in DISEASE_LABELS or top in STRESS_LABELS
+            else "Low-confidence leaf classification: take a closer, well-lit photo of one leaf."
+        )
+        if level == "high":
+            return base + " Keep humidity down meanwhile: vent and dehumidify early and check the lower leaves."
+        if not has_forecast:
+            return base + " No forecast is available yet, so disease risk is unknown."
+        return base
+
+    if condition == "late_blight":
+        if not has_forecast:
+            return ("Late blight is visible: remove affected leaves now and start a protectant. "
+                    "No forecast is available yet, so keep checking the plants with photos.")
+        if level == "high":
+            return ("Late blight is visible and the next hours stay favourable: remove affected "
+                    "leaves now, start a protectant and keep fans and the dehumidifier running.")
+        if level == "moderate":
+            return ("Late blight is visible and conditions remain borderline: remove affected leaves, "
+                    "start a protectant, keep fans running and re-check neighbouring plants.")
+        return ("Late blight is visible but conditions are drying out: remove affected leaves, "
+                "keep fans running and re-check neighbouring plants.")
+
+    if condition == "early_blight":
+        base = ("Early blight is visible: remove affected lower leaves, avoid overhead watering "
+                "and consider a protectant fungicide. Confirm in the field.")
+        if level == "high":
+            return (base + " The forecast also favours late blight, so vent and dehumidify early "
+                    "and inspect neighbouring plants.")
+        if not has_forecast:
+            return base + " No forecast is available yet, so late-blight risk is unknown."
+        return base
+
+    if condition == "healthy":
+        if level == "high":
+            return ("No disease seen yet, but high humidity over the next hours favours late blight: "
+                    "vent and dehumidify early, and check the lower leaves in the morning.")
+        if not has_forecast:
+            return ("No disease seen in the photo. No forecast is available yet, so late-blight risk "
+                    "is unknown until the sensor history is long enough.")
+        return ("No disease seen and conditions do not favour late blight: keep the routine check "
+                "and re-photograph after any wet spell.")
+
+    if condition == "early_stress":
+        return ("Early water stress is visible: check the root zone and raise moisture toward the "
+                "stage range, then recheck the canopy.")
+    if condition == "advanced_stress":
+        return ("Advanced water stress is visible: irrigate now and recheck; if plants do not "
+                "recover, check for disease.")
+
+    return ("Leaf photo received, but the classifier label is not recognised: take a closer, "
+            "well-lit photo of one leaf.")
 
 
 def combine(vision: dict[str, Any] | None, forecast: dict[str, Any] | None) -> dict[str, Any]:
@@ -107,10 +183,14 @@ def combine(vision: dict[str, Any] | None, forecast: dict[str, Any] | None) -> d
         if RANK[item["level"]] > RANK[worst_level]:
             worst_level, worst_horizon = item["level"], horizon
 
-    label = str((vision or {}).get("label") or "")
-    detected = bool(label and label != "healthy")
+    classification = _classification(vision)
+    condition = str(classification["condition"])
+    detected = condition in DISEASE_LABELS
+    possible_disease = condition == "uncertain" and str(classification.get("top") or "") in DISEASE_LABELS
     return {
         "risk": {"level": worst_level, "horizon": worst_horizon, "horizons": horizons},
+        "classification": classification,
         "detected": detected,
-        "advice": _advice(detected, worst_level, bool(horizons), bool(vision)),
+        "possible_disease": possible_disease,
+        "advice": _advice(classification, worst_level, bool(horizons), bool(vision)),
     }

@@ -75,7 +75,10 @@ def plant_health() -> Any:
             else {
                 "available": True,
                 "label": vision.get("label"),
+                "top": fused["classification"].get("top"),
                 "confidence": vision.get("confidence"),
+                "condition": fused["classification"].get("condition"),
+                "low_confidence": bool(fused["classification"].get("low_confidence")),
                 "t": vision.get("t"),
                 "detected": fused["detected"],
                 "has_frame": bool(vision.get("has_frame")),

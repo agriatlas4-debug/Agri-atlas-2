@@ -507,6 +507,44 @@ class Store:
                 ),
             )
 
+    def vision_training_image_counts(self) -> dict[str, int]:
+        """Weak-labelled Cloudinary image counts by classifier label."""
+        with self.connect() as con:
+            rows = con.execute(
+                "SELECT label, COUNT(*) AS n FROM vision_training_images GROUP BY label ORDER BY label"
+            ).fetchall()
+        return {str(row["label"]): int(row["n"]) for row in rows}
+
+    def list_vision_training_images(
+        self, label: str | None = None, limit: int = 500
+    ) -> list[dict[str, Any]]:
+        """Newest weak-labelled training images, optionally for one label."""
+        bounded = max(1, min(5000, int(limit or 500)))
+        with self.connect() as con:
+            if label:
+                rows = con.execute(
+                    "SELECT id, created_at, source, device, label, confidence, image_url, public_id, payload "
+                    "FROM vision_training_images WHERE label = ? ORDER BY id DESC LIMIT ?",
+                    (label, bounded),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    "SELECT id, created_at, source, device, label, confidence, image_url, public_id, payload "
+                    "FROM vision_training_images ORDER BY id DESC LIMIT ?",
+                    (bounded,),
+                ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            payload = item.get("payload")
+            if isinstance(payload, str):
+                try:
+                    item["payload"] = json.loads(payload or "{}")
+                except ValueError:
+                    item["payload"] = {}
+            out.append(item)
+        return out
+
     # ----------------------------------------------------------------- settings
 
     def settings(self) -> dict[str, Any]:
