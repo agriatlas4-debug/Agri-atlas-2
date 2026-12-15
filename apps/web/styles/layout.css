@@ -109,13 +109,34 @@
 }
 
 .side-account {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
   margin-bottom: 12px;
   line-height: 1.4;
 }
 
+.side-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--lime);
+  color: var(--forest);
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.side-account-copy {
+  min-width: 0;
+}
+
 .side-account small {
+  display: block;
   color: var(--on-deep-2);
   font-size: 12px;
 }

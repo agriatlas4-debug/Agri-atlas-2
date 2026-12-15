@@ -19,6 +19,16 @@ import { useAuth } from "@/state/auth-provider";
 import { useFarm } from "@/state/farm-provider";
 import { toast } from "@/lib/toast";
 
+function initialsFor(value: string): string {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const firstPart = parts[0];
+  if (!firstPart) return "?";
+  const lastPart = parts[parts.length - 1];
+  const first = Array.from(firstPart)[0] ?? "";
+  const last = lastPart && lastPart !== firstPart ? (Array.from(lastPart)[0] ?? "") : "";
+  return (last ? `${first}${last}` : Array.from(firstPart).slice(0, 2).join("")).toUpperCase();
+}
+
 const BRAND_MARK = (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
@@ -78,6 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         ? "Waiting for the Pi"
         : "Pi offline";
   const statusOk = Boolean(device?.online) || (connected && !device?.last_seen);
+  const accountName = user?.name?.trim() || user?.username.trim() || settings.manager.trim() || "Farm member";
 
   return (
     <div className={`app${open ? " open" : ""}`} id="app">
@@ -107,8 +118,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="side-foot" id="sideFoot">
           <div className="side-account">
-            Signed in as <b style={{ color: "var(--on-deep)" }}>{user?.name ?? settings.manager}</b>
-            <small>{user?.role ?? "Farm member"}</small>
+            <span className="side-avatar" aria-hidden="true">
+              {initialsFor(accountName)}
+            </span>
+            <span className="side-account-copy">
+              Signed in as <b style={{ color: "var(--on-deep)" }}>{accountName}</b>
+              <small>{user?.role ?? "Farm member"}</small>
+            </span>
           </div>
           <button
             className="side-logout"
