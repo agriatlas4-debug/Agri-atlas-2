@@ -49,7 +49,7 @@ const ALERT_LEVELS: Level[] = ["info", "good", "warn", "crit"];
 
 const DEFAULT_SETTINGS: FarmSettings = {
   farm: "Kinigi greenhouse A",
-  manager: "Jean Paul",
+  manager: "Isaac MUSHIMIYIMANA",
   planting: "",
   rootDepth: 22,
   interval: 3,

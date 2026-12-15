@@ -318,7 +318,7 @@ CREATE INDEX IF NOT EXISTS vision_training_images_created_at ON vision_training_
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "farm": "Kinigi greenhouse A",
-    "manager": "Jean Paul",
+    "manager": "Isaac MUSHIMIYIMANA",
     "rootDepth": 22,
     "interval": 3,
     "theme": "auto",
@@ -336,7 +336,7 @@ DEFAULT_STOCK = [
 ]
 
 DEFAULT_USERS = [
-    ("Jean Paul", "Admin", "jeanpaul@agri-atlas.rw"),
+    ("Isaac MUSHIMIYIMANA", "Admin", "mushimiyimanais123@gmail.com"),
     ("Aline Uwase", "Agronomist", "aline@agri-atlas.rw"),
     ("Eric Habimana", "Field operator", "eric@agri-atlas.rw"),
 ]

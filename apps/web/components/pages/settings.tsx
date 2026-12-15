@@ -158,7 +158,7 @@ export function SettingsPage() {
               id="set-manager"
               name="manager"
               icon={UserRound}
-              placeholder="e.g. Jean Paul"
+              placeholder="e.g. Isaac MUSHIMIYIMANA"
               value={form.manager}
               aria-invalid={Boolean(errors.manager)}
               aria-describedby={errors.manager ? "set-manager-error" : undefined}
