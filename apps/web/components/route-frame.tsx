@@ -22,10 +22,11 @@ const DASHBOARD_HOME = "/overview";
 
 /**
  * Routes that still build but are not part of the current farming stage
- * (inventory/stock, team management, farm settings). No nav entry points at
- * them; visiting one lands on the overview instead.
+ * (inventory/stock and team management). No nav entry points at them; visiting
+ * one lands on the overview instead. Farm settings stays available to every
+ * signed-in role (Viewers are read-only through the API).
  */
-const HIDDEN_PATHS = new Set(["/stock", "/users", "/settings"]);
+const HIDDEN_PATHS = new Set(["/stock", "/users"]);
 
 /** Automatic retries after a failed session check, and the wait between them. */
 const AUTO_RETRIES = 3;
