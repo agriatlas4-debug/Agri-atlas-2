@@ -32,6 +32,11 @@ Environment overrides:
   AGRI_RS485_DE_PIN=17
   AGRI_NPK_BACKEND=uart|nano  AGRI_NANO_PORT=/dev/ttyUSB0  AGRI_NANO_BAUD=115200
   AGRI_MQ135_R0=103.7  AGRI_FC22_R0=3.0
+  AGRI_MQ_BACKEND=ads|nano (nano = MQ135 A0 on the soil bridge Nano A2,
+  direct 0-5V, no divider; AGRI_MQ_NANO_DIVIDER=2.0 only if a divider
+  is kept in-circuit)
+  AGRI_FC22_BACKEND=ads|nano (nano = FC-22 AOUT on the soil bridge Nano
+  A3, direct 0-5V; AGRI_FC22_NANO_DIVIDER only if a divider is kept)
 """
 import os
 import statistics
@@ -47,6 +52,11 @@ MQ135_RL = 10.0
 MQ135_R0 = float(os.environ.get("AGRI_MQ135_R0", "103.7"))
 MQ135_VCC = 5.0
 MQ135_DIVIDER = 2.0
+# MQ135 analog source: "ads" (ADS1115 A0 via 1:1 divider, default) or
+# "nano" (soil-bridge Nano ADC A2, direct 0-5V; set AGRI_MQ_NANO_DIVIDER
+# to the divider ratio only if a divider stays in-circuit).
+MQ_BACKEND = os.environ.get("AGRI_MQ_BACKEND", "ads").strip().lower()
+MQ_NANO_DIVIDER = float(os.environ.get("AGRI_MQ_NANO_DIVIDER", "1.0"))
 
 # FC-22 (MQ-2 family) flammable-gas / smoke sensor on ADS1115 A1. It is NOT an
 # oxygen sensor: it responds to reducing gases (LPG, propane, CH4, CO, H2,
@@ -65,6 +75,10 @@ FC22_DIVIDER = 2.0
 FC22_A = float(os.environ.get("AGRI_FC22_A", "1000.0"))   # ppm at Rs/R0 = 1
 FC22_B = float(os.environ.get("AGRI_FC22_B", "-2.7"))     # CH4 curve slope
 FC22_CHANNEL = 1                                          # ADS1115 A1
+# FC-22 analog source: "ads" (ADS1115 A1 via 1:1 divider, default) or
+# "nano" (soil-bridge Nano ADC A3, direct 0-5V, no divider).
+FC22_BACKEND = os.environ.get("AGRI_FC22_BACKEND", "ads").strip().lower()
+FC22_NANO_DIVIDER = float(os.environ.get("AGRI_FC22_NANO_DIVIDER", "1.0"))
 
 # NPK-RS soil probe (JXBS-3001-NPK-RS) behind an HW-97 (MAX485) module on the
 # GPIO UART. RE and DE are jumpered together and driven by one GPIO: HIGH
@@ -129,6 +143,8 @@ _nano_stop = False
 _nano_value = None
 _nano_absent = set()         # soil channels the probe says it does not have
 _nano_at = 0.0
+_nano_air_value = None       # latest {"mq135": raw, "mq_d0": 0|1, "fc22": raw} from the bridge
+_nano_air_at = 0.0
 _nano_warn_at = float("-inf")
 _nano_link_at = 0.0          # last time a well-formed frame arrived from the probe
 
@@ -207,6 +223,41 @@ def _parse_soil_line(line):
     }
 
 
+def _parse_air_line(line):
+    """'AIR,mq135=512,mq_d0=1,fc22=300' -> {'mq135': 512, 'mq_d0': 1, 'fc22': 300}.
+
+    fc22 is optional (older bridge firmware omits it); anything malformed
+    or out of range rejects the whole line.
+    """
+    if not line.startswith("AIR,"):
+        return None
+    fields = {}
+    for part in line[4:].split(","):
+        key, _, value = part.partition("=")
+        fields[key.strip()] = value.strip()
+    try:
+        raw = int(fields["mq135"])
+        d0 = int(fields["mq_d0"])
+        fc22 = int(fields["fc22"]) if "fc22" in fields else None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0 <= raw <= 1023 and d0 in (0, 1)):
+        return None
+    if fc22 is not None and not (0 <= fc22 <= 1023):
+        return None
+    values = {"mq135": raw, "mq_d0": d0}
+    if fc22 is not None:
+        values["fc22"] = fc22
+    return values
+
+
+def _store_air_values(values):
+    global _nano_air_value, _nano_air_at
+    with _nano_lock:
+        _nano_air_value = values
+        _nano_air_at = time.monotonic()
+
+
 def _report_soil_error(reason):
     """Log a probe-side failure, and count "zero" as a live link."""
     global _nano_warn_at, _nano_link_at
@@ -275,6 +326,11 @@ def _nano_loop():
                             values = _parse_soil_line(line)
                             if values is not None:
                                 _store_soil_values(values)
+                    elif line.startswith("AIR,"):
+                        # optional MQ135-on-Nano analog reading (see MQ_BACKEND)
+                        values = _parse_air_line(line)
+                        if values is not None:
+                            _store_air_values(values)
                     elif header and ":" in line:
                         name, _, value = line.partition(":")
                         rows.append((name.strip(), value.strip()))
@@ -285,15 +341,29 @@ def _nano_loop():
             time.sleep(30.0)
 
 
-def _read_nano():
-    """Latest reading pushed by the bridge, or None while it is silent."""
+def _ensure_nano_loop():
     global _nano_started
     with _nano_lock:
         if not _nano_started:
             _nano_started = True
             threading.Thread(target=_nano_loop, name="soil-bridge", daemon=True).start()
+
+
+def _read_nano():
+    """Latest reading pushed by the bridge, or None while it is silent."""
+    _ensure_nano_loop()
+    with _nano_lock:
         if _nano_value is not None and time.monotonic() - _nano_at < 10.0:
             return _nano_value
+    return None
+
+
+def _nano_air_latest():
+    """Latest MQ135-on-Nano reading, or None while the bridge is silent."""
+    _ensure_nano_loop()
+    with _nano_lock:
+        if _nano_air_value is not None and time.monotonic() - _nano_air_at < 10.0:
+            return dict(_nano_air_value)
     return None
 
 
@@ -412,10 +482,16 @@ def _adc_voltage(channel):
 
 def _mq135_ppm():
     """Approximate CO2 ppm from the MQ135 datasheet curve, or None."""
-    v = _adc_voltage(0)
-    if v is None:
-        return None
-    v *= MQ135_DIVIDER
+    if MQ_BACKEND == "nano":
+        air = _nano_air_latest()
+        if air is None:
+            return None
+        v = air["mq135"] / 1023.0 * 5.0 * MQ_NANO_DIVIDER
+    else:
+        v = _adc_voltage(0)
+        if v is None:
+            return None
+        v *= MQ135_DIVIDER
     if v <= 0 or v >= MQ135_VCC:
         return None
     rs = MQ135_RL * (MQ135_VCC - v) / v
@@ -427,10 +503,16 @@ def _mq135_ppm():
 
 def _fc22_ppm():
     """Approximate CH4-equivalent ppm from the FC-22 datasheet curve, or None."""
-    v = _adc_voltage(FC22_CHANNEL)
-    if v is None:
-        return None
-    v *= FC22_DIVIDER
+    if FC22_BACKEND == "nano":
+        air = _nano_air_latest()
+        if air is None or "fc22" not in air:
+            return None
+        v = air["fc22"] / 1023.0 * 5.0 * FC22_NANO_DIVIDER
+    else:
+        v = _adc_voltage(FC22_CHANNEL)
+        if v is None:
+            return None
+        v *= FC22_DIVIDER
     if v <= 0 or v >= FC22_VCC:
         return None
     rs = FC22_RL * (FC22_VCC - v) / v
@@ -441,6 +523,10 @@ def _fc22_ppm():
 
 
 def _mq135_alert():
+    if MQ_BACKEND == "nano":
+        air = _nano_air_latest()
+        if air is not None:
+            return air["mq_d0"] == 0  # D0 is active-low, as on the Pi GPIO path
     dev = _get_hw("mq135_d0", _make_mq135_d0)
     if dev is None:
         return False

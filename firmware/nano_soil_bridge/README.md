@@ -28,6 +28,15 @@ resistor or divider, and no GPIO pin conflicts on the Pi.
 | 5V | VCC | |
 | GND | GND | common with the probe supply |
 
+Optional MQ135 + FC-22 air sensors on the same Nano (Pi env
+`AGRI_MQ_BACKEND=nano` / `AGRI_FC22_BACKEND=nano`): MQ135 VCC → 5V, GND →
+common GND, **A0 → Nano A2**, D0 → Nano D2; FC-22 VCC → 5V, GND → common
+GND, **AOUT → Nano A3**. The Nano ADC accepts 0–5V, so these paths need
+**no voltage divider** (unlike the ADS1115 paths). The firmware prints
+`AIR,mq135=<0-1023>,mq_d0=<0|1>,fc22=<0-1023>` after every soil block;
+older Pi code ignores the line. A0/A1 stay reserved for the boot jumpers
+(`PIN_SCAN`/`PIN_NPK`).
+
 `RE` and `DE` are driven **separately** here; tying them together and using a
 single pin also works (set `PIN_RE` and `PIN_DE` to the same pin). A floating
 `RE` reads as high, which disables the receiver — the probe then answers into

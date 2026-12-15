@@ -10,6 +10,13 @@
  *   GND  ----------> GND ------------ probe GND
  *                    A / B ---------- probe RS485 pair
  *
+ * Optional MQ135 air sensor on the same Nano (Pi: AGRI_MQ_BACKEND=nano):
+ *   MQ135 VCC (5V) -> 5V, GND -> common GND, A0 -> Nano A2, D0 -> Nano D2.
+ *   The Nano ADC accepts 0-5V, so NO divider is used on this path (unlike
+ *   the ADS1115 path on the Pi). A0/A1 stay reserved for the boot jumpers.
+ * Optional FC-22 gas sensor likewise (Pi: AGRI_FC22_BACKEND=nano):
+ *   FC-22 VCC (5V) -> 5V, GND -> common GND, AOUT -> Nano A3 (direct).
+ *
  * The probe is labelled 12-24 V DC and must have its own supply; its ground
  * must be common with the Nano. Two maps are supported, detected at boot:
  *
@@ -67,6 +74,9 @@
 #define PIN_RE   6
 #define PIN_DE   7
 #define PIN_LED  13
+#define PIN_MQ_A0  A2   /* MQ135 analog out (optional, direct 0-5V, no divider) */
+#define PIN_MQ_D0  2    /* MQ135 digital threshold out (optional) */
+#define PIN_FC22_A0 A3  /* FC-22 analog out (optional, direct 0-5V, no divider) */
 
 const uint8_t  SLAVE   = 1;      // probe Modbus address
 const uint32_t BAUD    = 9600;   // probe baud - RS485 side, NOT the USB monitor
@@ -197,6 +207,7 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_SCAN, INPUT_PULLUP);
   pinMode(PIN_NPK, INPUT_PULLUP);
+  pinMode(PIN_MQ_D0, INPUT_PULLUP);
 
   Serial.begin(115200);
   rs485.begin(BAUD);
@@ -318,6 +329,34 @@ void prettyError(const char *reason, const uint16_t v[7]) {
     prettyInt("k", v[6], "mg/kg");
   }
   divider();
+}
+
+/* Optional MQ135 + FC-22 air readings on the same USB line:
+   "AIR,mq135=<0-1023>,mq_d0=<0|1>,fc22=<0-1023>".
+   The Pi only uses each value when its backend env is "nano"
+   (AGRI_MQ_BACKEND / AGRI_FC22_BACKEND); otherwise it is ignored. */
+uint16_t medianAnalog(uint8_t pin) {
+  uint16_t samples[5];
+  for (uint8_t i = 0; i < 5; i++) {
+    samples[i] = (uint16_t)analogRead(pin);
+    delay(10);
+  }
+  for (uint8_t i = 1; i < 5; i++) {           /* insertion sort: median of 5 */
+    uint16_t v = samples[i];
+    int8_t j = (int8_t)i - 1;
+    while (j >= 0 && samples[j] > v) { samples[j + 1] = samples[j]; j--; }
+    samples[j + 1] = v;
+  }
+  return samples[2];
+}
+
+void printAir() {
+  Serial.print(F("AIR,mq135="));
+  Serial.print(medianAnalog(PIN_MQ_A0));
+  Serial.print(F(",mq_d0="));
+  Serial.print(digitalRead(PIN_MQ_D0));
+  Serial.print(F(",fc22="));
+  Serial.println(medianAnalog(PIN_FC22_A0));
 }
 
 /* Sweeps a register range with both read function codes and prints every
@@ -507,5 +546,6 @@ void loop() {
     prettyError(err, v);
   }
 
+  printAir();
   delay(SAMPLE);
 }
