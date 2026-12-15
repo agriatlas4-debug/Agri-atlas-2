@@ -13,6 +13,7 @@ import { CamCard, PhotoCard, SoilNow } from "@/components/cards";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmt, dt } from "@/lib/format";
 import { Icon } from "@/lib/icons";
@@ -267,8 +268,7 @@ export function HealthPage() {
             </label>
             <label className="f">
               Notes{" "}
-              <input
-                className="inp"
+              <Input
                 name="note"
                 placeholder="Row, plant count, anything unusual"
                 value={note}

@@ -223,20 +223,6 @@ label.f {
   color: var(--ink-2);
 }
 
-.inp {
-  border: 1px solid var(--line);
-  background: var(--bg);
-  border-radius: var(--r-sm);
-  padding: 8px 10px;
-  font-weight: 500;
-  min-width: 0;
-}
-
-.inp:focus {
-  outline: 2px solid var(--leaf-2);
-  outline-offset: 0;
-}
-
 .check {
   display: flex;
   gap: 10px;

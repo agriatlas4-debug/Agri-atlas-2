@@ -7,6 +7,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { FarmSettings } from "@agri/contracts";
 import { useEffect, useState } from "react";
@@ -77,8 +78,7 @@ export function SettingsPage() {
         <form id="setForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Farm or block name{" "}
-            <input
-              className="inp"
+            <Input
               name="farm"
               value={form.farm}
               onChange={(event) => update({ farm: event.target.value })}
@@ -87,8 +87,7 @@ export function SettingsPage() {
           </label>
           <label className="f">
             Manager{" "}
-            <input
-              className="inp"
+            <Input
               name="manager"
               value={form.manager}
               onChange={(event) => update({ manager: event.target.value })}
@@ -97,8 +96,11 @@ export function SettingsPage() {
           </label>
           <label className="f">
             Planting date (day 1){" "}
-            <input
-              className="inp"
+            <Input
+              // Chrome lays a date field's editor out 21px tall inside the same
+              // 8px padding, so it came out 2px taller than the text field in
+              // the next column. Pin this one box to the shared 37px.
+              className="h-[37px]"
               name="planting"
               type="date"
               value={form.planting}
@@ -110,8 +112,7 @@ export function SettingsPage() {
           </label>
           <label className="f">
             Root zone depth (cm){" "}
-            <input
-              className="inp"
+            <Input
               name="rootDepth"
               type="number"
               min="0"
@@ -173,12 +174,11 @@ export function SettingsPage() {
           </label>
           <label className="f" style={{ gridColumn: "span 1" }}>
             Endpoint URL{" "}
-            <input className="inp" name="url" readOnly value={origin ? origin + "/api/stream" : ""} />
+            <Input name="url" readOnly value={origin ? origin + "/api/stream" : ""} />
           </label>
           <label className="f">
             Fallback refresh every (seconds){" "}
-            <input
-              className="inp"
+            <Input
               name="interval"
               type="number"
               min="1"

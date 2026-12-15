@@ -6,7 +6,7 @@
    A native <select> only styles its closed box; the open list is drawn by the
    operating system and ignores the tokens, so it cannot follow the dark theme
    and looks nothing like the rest of the dashboard. This draws the list itself
-   while keeping the trigger identical to `.inp` / ui/input.tsx.
+   while the trigger composes ui/field.ts, the same box as ui/input.tsx.
 
    `name` still submits: Radix renders a hidden native select inside the form,
    so existing FormData handling in the pages keeps working unchanged.
@@ -16,6 +16,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import type { ComponentProps } from "react";
 
+import { fieldBox } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 export const Select = SelectPrimitive.Root;
@@ -29,10 +30,9 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        // Same box as ui/input.tsx, so a swapped field keeps the row alignment.
-        "inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-sm border border-line bg-bg px-2.5 py-2 text-left font-medium text-ink",
-        "focus:outline-2 focus:outline-offset-0 focus:outline-leaf-2",
-        "disabled:cursor-not-allowed disabled:opacity-60",
+        // Composes the shared field box, so a select is the same box as an Input.
+        fieldBox,
+        "inline-flex cursor-pointer items-center justify-between gap-2 text-left",
         "[&>span]:truncate",
         className,
       )}
