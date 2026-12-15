@@ -121,6 +121,26 @@ def test_ingest_writes_sqlite_and_csv(ingest, store, settings):
     assert "17.2" in csv_text
 
 
+def test_ingest_live_frames_update_state_but_persist_is_throttled(ingest, store, settings, client):
+    first = ingest(readings={"airTemp": 20.0, "rh": 50.0}, ts="2026-12-12 08:00:00").get_json()
+    assert first["stored"] is True
+    assert first["commands"]["interval_s"] == settings.post_seconds
+
+    second = ingest(readings={"airTemp": 21.5, "rh": 55.0}, ts="2026-12-12 08:00:10").get_json()
+    assert second["stored"] is False
+    assert second["persisted"] is False
+    assert second["live"] is True
+    assert second["duplicate"] is False
+    assert store.reading_count() == 1  # not yet due for the 5-minute log slot
+
+    live = client.get("/api/readings").get_json()
+    assert live["airTemp"] == 21.5 and live["rh"] == 55.0  # live state moved immediately
+
+    third = ingest(readings={"airTemp": 22.0, "rh": 56.0}, ts="2026-12-12 08:05:00").get_json()
+    assert third["stored"] is True
+    assert store.reading_count() == 2
+
+
 def test_health_reports_clock_device_and_models(client, ingest):
     ingest()
     response = client.get("/api/health")

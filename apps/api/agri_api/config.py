@@ -42,6 +42,10 @@ class Settings:
     season: int = int(os.environ.get("AGRI_SEASON", "1"))
     port: int = int(os.environ.get("AGRI_PORT", "8000"))
     log_seconds: int = int(os.environ.get("AGRI_LOG_SECONDS", "300"))
+    # Pi post cadence for the live feed (seconds). Frames update live
+    # state/rules immediately; DB/CSV persistence is throttled to
+    # log_seconds so the forecast history keeps its 5-minute cadence.
+    post_seconds: int = field(default_factory=lambda: max(1, int(os.environ.get("AGRI_POST_SECONDS", "10"))))
     stream_seconds: float = max(0.2, float(os.environ.get("AGRI_STREAM_SECONDS", "1")))
     # WebSocket live feed (/api/ws). Off by default: waitress serves the API and
     # the dashboard reads the same frames over SSE. Set AGRI_WS=1 to opt in;
@@ -128,6 +132,7 @@ class Settings:
             "planting": self.planting.isoformat(),
             "season": self.season,
             "log_seconds": self.log_seconds,
+            "post_seconds": self.post_seconds,
             "stream_seconds": self.stream_seconds,
             "sensor_backend": self.sensor_backend,
             # Manual control is session-authenticated (non-viewer users).

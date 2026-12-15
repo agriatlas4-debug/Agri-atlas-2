@@ -59,6 +59,7 @@ class Runtime:
         self._seen_monotonic: float | None = None
         self._vision_requested = False
         self._vision: dict[str, Any] | None = None
+        self._last_persist_ts: dt.datetime | None = None
 
     # ----------------------------------------------------------------- crop clock
 
@@ -107,6 +108,10 @@ class Runtime:
             self.device_queued = 0
 
         day, stage = self.day_stage()
+        try:
+            ts_dt = dt.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            ts_dt = None
         with self.lock:
             duplicate = self.store.reading_ts_exists(self.settings.season, ts)
             self.readings = readings
@@ -117,7 +122,18 @@ class Runtime:
             vision_request = self._vision_requested
             self._vision_requested = False
             actuators = self.actuators
-        if not duplicate:
+            # Live state/rules update on every frame; persistence is throttled
+            # to log_seconds (by device timestamp) so frequent posts stay
+            # real-time without changing the forecaster's 5-minute row cadence.
+            persist_due = (
+                self._last_persist_ts is None
+                or ts_dt is None
+                or (ts_dt - self._last_persist_ts).total_seconds() >= self.settings.log_seconds
+            )
+            stored = not duplicate and persist_due
+            if stored:
+                self._last_persist_ts = ts_dt
+        if stored:
             self._persist(ts, readings, day, stage, actuators)
 
         return {
@@ -126,11 +142,13 @@ class Runtime:
             "device": device,
             "day": day,
             "stage": stage,
-            "stored": not duplicate,
+            "stored": stored,
+            "persisted": stored,
+            "live": True,
             "duplicate": duplicate,
             "commands": {
                 "actuators": actuators,
-                "interval_s": self.settings.log_seconds,
+                "interval_s": self.settings.post_seconds,
                 "vision_request": vision_request,
                 "planting": self.planting_date.isoformat(),
                 "season": self.settings.season,

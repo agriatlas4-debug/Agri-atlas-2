@@ -161,7 +161,10 @@ export interface IngestResponse {
   device: string;
   day: number;
   stage: number;
+  /** True only when this frame was persisted (log-throttled); live state always updates. */
   stored: boolean;
+  persisted?: boolean;
+  live?: boolean;
   duplicate: boolean;
   commands: IngestCommands;
 }
