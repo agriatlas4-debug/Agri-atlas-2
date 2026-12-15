@@ -104,6 +104,9 @@ export interface FarmContextValue {
   toggleUser: (id: number, active: boolean) => Promise<void>;
   removeUser: (id: number) => Promise<void>;
   addInspection: (data: { level: Level; result: string; signs: string; note: string }) => Promise<void>;
+  ackAlert: (id: number) => Promise<void>;
+  ackAllAlerts: () => Promise<void>;
+  clearAlerts: () => Promise<void>;
   setOverride: (actuator: ActuatorKey, mode: ActuatorMode) => Promise<void>;
   classifyPhoto: (file: File) => Promise<void>;
   requestPhotoCheck: () => Promise<void>;
@@ -824,6 +827,21 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     [pushAlert],
   );
 
+  const ackAlert = useCallback(async (id: number) => {
+    const updated = normalizeAlerts([await api.ackAlert(id)])[0];
+    if (updated) setAlerts((prev) => prev.map((alert) => (alert.id === updated.id ? updated : alert)));
+  }, []);
+
+  const ackAllAlerts = useCallback(async () => {
+    await api.ackAllAlerts();
+    setAlerts((prev) => prev.map((alert) => ({ ...alert, ack: true })));
+  }, []);
+
+  const clearAlerts = useCallback(async () => {
+    await api.clearAlerts();
+    setAlerts([]);
+  }, []);
+
   const setOverride = useCallback(async (actuator: ActuatorKey, mode: ActuatorMode) => {
     const next = normalizeActuators(await api.setActuatorMode(actuator, mode));
     if (next) setActions(next);
@@ -941,6 +959,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       toggleUser,
       removeUser,
       addInspection,
+      ackAlert,
+      ackAllAlerts,
+      clearAlerts,
       setOverride,
       classifyPhoto,
       requestPhotoCheck,
@@ -981,6 +1002,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       toggleUser,
       removeUser,
       addInspection,
+      ackAlert,
+      ackAllAlerts,
+      clearAlerts,
       setOverride,
       classifyPhoto,
       requestPhotoCheck,

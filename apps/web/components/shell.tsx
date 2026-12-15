@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LogOut } from "lucide-react";
 
+import { AlertsBell } from "@/components/alerts-bell";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Icon } from "@/lib/icons";
@@ -168,6 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="top-right">
+            <AlertsBell />
             <span className="hide-sm" id="srcStatus">
               <span className={`dot ${statusOk ? "" : "crit"}`} />
               {statusText}
