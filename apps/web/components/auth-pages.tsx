@@ -81,7 +81,7 @@ function TextField({
         {label}
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
-      <span className="auth-input-wrap">
+      <span className="auth-input-wrap field">
         <FieldIcon name={icon} />
         <input
           id={id}

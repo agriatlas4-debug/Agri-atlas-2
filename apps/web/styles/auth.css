@@ -123,6 +123,16 @@
 }
 
 .auth-card {
+  /* The auth screens are a fixed light surface — their whites and greens are
+     hardcoded, and the dashboard's dark theme never applies here — so the field
+     tokens are pinned to their light values instead of following :root. */
+  --field-bg: #ffffff;
+  --field-line: #d5e0d9;
+  --field-ink: #15241c;
+  --field-placeholder: #8a9790;
+  --field-focus: #3e8b59;
+  --field-ring: rgba(62, 139, 89, .14);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, .88fr);
   width: min(100%, 1296px);
@@ -480,23 +490,14 @@
   color: #c83d38;
 }
 
+/* Geometry only: the box itself — height, padding, border, radius, fill, type
+   and focus glow — comes from `.field`, the one input style in the product.
+   This wrapper just adds the leading icon inside that box. */
 .auth-input-wrap {
   display: flex;
   min-width: 0;
-  height: 54px;
   align-items: center;
   gap: 12px;
-  padding: 0 14px;
-  border: 1px solid #d5e0d9;
-  border-radius: 8px;
-  background: #fff;
-  color: #536b5f;
-  transition: border-color .16s ease, box-shadow .16s ease;
-}
-
-.auth-input-wrap:focus-within {
-  border-color: #3e8b59;
-  box-shadow: 0 0 0 3px rgba(62, 139, 89, .14);
 }
 
 .auth-input-wrap input {
@@ -507,31 +508,29 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: #15241c;
-  font-size: 15px;
-  font-weight: 500;
+  color: inherit;
 }
 
 .auth-input-wrap input:autofill {
-  background-color: #fff !important;
-  color: #15241c;
-  caret-color: #15241c;
-  box-shadow: 0 0 0 1000px #fff inset !important;
+  background-color: var(--field-bg) !important;
+  color: var(--field-ink);
+  caret-color: var(--field-ink);
+  box-shadow: 0 0 0 1000px var(--field-bg) inset !important;
 }
 
 .auth-input-wrap input:-webkit-autofill,
 .auth-input-wrap input:-webkit-autofill:hover,
 .auth-input-wrap input:-webkit-autofill:focus,
 .auth-input-wrap input:-webkit-autofill:active {
-  background-color: #fff !important;
-  -webkit-text-fill-color: #15241c !important;
-  caret-color: #15241c;
-  -webkit-box-shadow: 0 0 0 1000px #fff inset !important;
-  box-shadow: 0 0 0 1000px #fff inset !important;
+  background-color: var(--field-bg) !important;
+  -webkit-text-fill-color: var(--field-ink) !important;
+  caret-color: var(--field-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--field-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--field-bg) inset !important;
 }
 
 .auth-input-wrap input::placeholder {
-  color: #8a9790;
+  color: var(--field-placeholder);
   opacity: 1;
 }
 
@@ -930,7 +929,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .auth-outline-link,
-  .auth-input-wrap,
   .auth-primary,
   .auth-google {
     transition: none;

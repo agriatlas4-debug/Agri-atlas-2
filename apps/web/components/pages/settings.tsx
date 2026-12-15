@@ -9,7 +9,9 @@ import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
 import type { FarmSettings } from "@agri/contracts";
+import { Clock, Database, Link2, Palette, Ruler, Sprout, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { clearDeviceToken, fetchDeviceTokenStatus, rotateDeviceToken, type DeviceTokenStatus } from "@/lib/api";
@@ -80,6 +82,8 @@ export function SettingsPage() {
             Farm or block name{" "}
             <Input
               name="farm"
+              icon={Sprout}
+              placeholder="e.g. Kinigi greenhouse A"
               value={form.farm}
               onChange={(event) => update({ farm: event.target.value })}
               onBlur={() => commit({ farm: form.farm })}
@@ -89,6 +93,8 @@ export function SettingsPage() {
             Manager{" "}
             <Input
               name="manager"
+              icon={UserRound}
+              placeholder="e.g. Jean Paul"
               value={form.manager}
               onChange={(event) => update({ manager: event.target.value })}
               onBlur={() => commit({ manager: form.manager })}
@@ -96,17 +102,14 @@ export function SettingsPage() {
           </label>
           <label className="f">
             Planting date (day 1){" "}
-            <Input
-              // Chrome lays a date field's editor out 21px tall inside the same
-              // 8px padding, so it came out 2px taller than the text field in
-              // the next column. Pin this one box to the shared 37px.
-              className="h-[37px]"
+            <DatePicker
               name="planting"
-              type="date"
+              aria-label="Planting date (day 1)"
+              placeholder="Select planting date"
               value={form.planting}
-              onChange={(event) => {
-                update({ planting: event.target.value });
-                commit({ planting: event.target.value });
+              onValueChange={(planting) => {
+                update({ planting });
+                commit({ planting });
               }}
             />
           </label>
@@ -114,6 +117,8 @@ export function SettingsPage() {
             Root zone depth (cm){" "}
             <Input
               name="rootDepth"
+              icon={Ruler}
+              placeholder="e.g. 22"
               type="number"
               min="0"
               max="80"
@@ -135,7 +140,7 @@ export function SettingsPage() {
                 commit({ theme });
               }}
             >
-              <SelectTrigger aria-label="Theme">
+              <SelectTrigger aria-label="Theme" icon={Palette}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -164,7 +169,7 @@ export function SettingsPage() {
           <label className="f">
             Source{" "}
             <Select name="source" defaultValue="http">
-              <SelectTrigger aria-label="Source">
+              <SelectTrigger aria-label="Source" icon={Database}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -174,12 +179,14 @@ export function SettingsPage() {
           </label>
           <label className="f" style={{ gridColumn: "span 1" }}>
             Endpoint URL{" "}
-            <Input name="url" readOnly value={origin ? origin + "/api/stream" : ""} />
+            <Input name="url" icon={Link2} placeholder="Your server stream URL" readOnly value={origin ? origin + "/api/stream" : ""} />
           </label>
           <label className="f">
             Fallback refresh every (seconds){" "}
             <Input
               name="interval"
+              icon={Clock}
+              placeholder="e.g. 3"
               type="number"
               min="1"
               max="300"

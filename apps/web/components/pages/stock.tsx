@@ -5,6 +5,7 @@
    ========================================================================== */
 
 import { useRef, useState } from "react";
+import { Hash, Package, Scale, Tag } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -144,12 +145,12 @@ export function StockPage() {
           }}
         >
           <label className="f">
-            Name <Input name="name" required placeholder="e.g. Urea 46-0-0" />
+            Name <Input name="name" required icon={Package} placeholder="e.g. Urea 46-0-0" />
           </label>
           <label className="f">
             Category{" "}
             <Select value={cat} onValueChange={setCat}>
-              <SelectTrigger aria-label="Category">
+              <SelectTrigger aria-label="Category" icon={Tag}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -162,13 +163,13 @@ export function StockPage() {
             </Select>
           </label>
           <label className="f">
-            Unit <Input name="unit" defaultValue="kg" />
+            Unit <Input name="unit" icon={Scale} placeholder="e.g. kg" defaultValue="kg" />
           </label>
           <label className="f">
-            Quantity <Input name="qty" type="number" min="0" step="any" defaultValue="0" />
+            Quantity <Input name="qty" icon={Hash} placeholder="e.g. 10" type="number" min="0" step="any" defaultValue="0" />
           </label>
           <label className="f">
-            Minimum <Input name="min" type="number" min="0" step="any" defaultValue="0" />
+            Minimum <Input name="min" icon={Hash} placeholder="e.g. 2" type="number" min="0" step="any" defaultValue="0" />
           </label>
           <div className="flex items-end">
             <Button variant="primary" id="addStock" type="button" onClick={submit}>

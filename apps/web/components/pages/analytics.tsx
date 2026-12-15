@@ -4,6 +4,8 @@
    Page: Analytics — history for one channel, range selector and statistics.
    ========================================================================== */
 
+import { ChartNoAxesColumn } from "lucide-react";
+
 import { StatCard } from "@/components/cards";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -40,7 +42,7 @@ export function AnalyticsPage() {
           </CardTitle>
           <CardActions className="flex-wrap">
             <Select value={key} onValueChange={setChartKey}>
-              <SelectTrigger id="anaKey" aria-label="Parameter">
+              <SelectTrigger id="anaKey" aria-label="Parameter" icon={ChartNoAxesColumn}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

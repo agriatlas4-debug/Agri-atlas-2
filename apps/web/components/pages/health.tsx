@@ -7,6 +7,7 @@
    ========================================================================== */
 
 import type { Level } from "@agri/contracts";
+import { Droplets, StickyNote } from "lucide-react";
 import { useState } from "react";
 
 import { CamCard, PhotoCard, SoilNow } from "@/components/cards";
@@ -256,7 +257,7 @@ export function HealthPage() {
             <label className="f">
               Does the plant recover after watering or rain?
               <Select value={recover} onValueChange={setRecover}>
-                <SelectTrigger aria-label="Does the plant recover after watering or rain?">
+                <SelectTrigger aria-label="Does the plant recover after watering or rain?" icon={Droplets}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -270,6 +271,7 @@ export function HealthPage() {
               Notes{" "}
               <Input
                 name="note"
+                icon={StickyNote}
                 placeholder="Row, plant count, anything unusual"
                 value={note}
                 onChange={(event) => setNote(event.target.value)}

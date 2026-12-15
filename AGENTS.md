@@ -20,6 +20,12 @@ pi/agent.py  -- readings -->  POST /api/ingest
 - Photo classification runs on the Pi (`vision/predict_vision.py`, ONNX); the label + JPEG are posted to `/api/vision/result`. The API only classifies dashboard uploads.
 - `apps/api` never touches GPIO, serial or a camera.
 
+## Input style (frontend)
+- **One input style everywhere in the project** — the auth/sign-in field style: `.field` in `apps/web/styles/components.css` (54px tall, 8px radius, 15px/500 type, 14px padding, border + focus glow from the `--field-*` tokens in `styles/tokens.css`). The auth fields wear the same class (`auth-input-wrap field` in `styles/auth.css`, with the light `--field-*` values pinned on `.auth-card`) — never reintroduce `.inp` or a second field box.
+- Always render fields through `apps/web/components/ui/input.tsx` (`<Input>`) and `apps/web/components/ui/select.tsx` (`SelectTrigger`); both wear `.field`, so an input and a dropdown in one row are the same box by construction. Never write a raw styled `<input>` in a page.
+- **Every field must have a placeholder and a leading icon**: pass `icon={...}` (lucide, rendered 19px at stroke 1.7) and `placeholder="..."` — e.g. `<Input icon={Mail} placeholder="name@example.com" />`, `<SelectTrigger icon={ShieldCheck}>`. Number fields take a placeholder too. `className` on `Input`/`SelectTrigger` is for layout only (width, grid column), never colour or size overrides.
+- **Date fields use the custom calendar**, never a native `<input type="date">` (its picker is OS-drawn and unthemeable, like a native `<select>`): use `DatePicker` from `apps/web/components/ui/date-picker.tsx` — Radix popover + react-day-picker, trigger wearing `.field` with the calendar icon and placeholder, values as ISO `yyyy-mm-dd` strings converted in local time.
+
 ## Commands
 - API (server/laptop): `pip install -r apps/api/requirements.txt` → set `AGRI_BOOTSTRAP_INVITE` and `AGRI_INGEST_TOKEN` (or rotate device token from admin Settings after first login) → `AGRI_PLANTING=2026-08-10 python apps/api/run.py` → API + dashboard on port 8000 (serves the exported `apps/web` build from `apps/api/static_build`). Manual actuator control uses signed-in dashboard roles (Viewer read-only).
 - Pi agent: `pip install -r requirements-pi.txt` → `AGRI_API_BASE=... AGRI_INGEST_TOKEN=... python pi/agent.py` (`--once`, `--check`, `--no-vision`).

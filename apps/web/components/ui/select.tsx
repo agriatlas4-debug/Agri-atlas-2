@@ -6,17 +6,16 @@
    A native <select> only styles its closed box; the open list is drawn by the
    operating system and ignores the tokens, so it cannot follow the dark theme
    and looks nothing like the rest of the dashboard. This draws the list itself
-   while the trigger composes ui/field.ts, the same box as ui/input.tsx.
+   while the trigger wears `.field`, the same class as ui/input.tsx.
 
    `name` still submits: Radix renders a hidden native select inside the form,
    so existing FormData handling in the pages keeps working unchanged.
    ========================================================================== */
 
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { fieldBox } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 export const Select = SelectPrimitive.Root;
@@ -25,22 +24,24 @@ export const SelectValue = SelectPrimitive.Value;
 export function SelectTrigger({
   className,
   children,
+  icon: LeadingIcon,
   ...props
-}: ComponentProps<typeof SelectPrimitive.Trigger>) {
+}: ComponentProps<typeof SelectPrimitive.Trigger> & { icon?: LucideIcon }) {
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        // Composes the shared field box, so a select is the same box as an Input.
-        fieldBox,
-        "inline-flex cursor-pointer items-center justify-between gap-2 text-left",
-        "[&>span]:truncate",
+        // Wears the one field style, so a select is the same box as an Input.
+        "field inline-flex items-center gap-2.5 text-left",
+        LeadingIcon && "field--icon",
+        "[&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate",
         className,
       )}
       {...props}
     >
+      {LeadingIcon ? <LeadingIcon size={19} strokeWidth={1.7} aria-hidden="true" /> : null}
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown size={15} strokeWidth={2} aria-hidden="true" className="shrink-0 text-ink-3" />
+        <ChevronDown size={16} strokeWidth={2} aria-hidden="true" className="shrink-0 text-ink-3" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -77,7 +78,7 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        "relative flex cursor-pointer items-center rounded-sm py-1.5 pr-2 pl-7 text-[13.5px] font-medium select-none outline-none",
+        "relative flex cursor-pointer items-center rounded-sm py-2 pr-2 pl-7 text-[15px] font-medium select-none outline-none",
         // --sprout is the panel's own tint; the lime stays for the check mark.
         "data-[highlighted]:bg-sprout data-[highlighted]:text-leaf",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",

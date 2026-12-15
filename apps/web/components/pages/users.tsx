@@ -5,7 +5,7 @@
    ========================================================================== */
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Plus, UserPlus, UsersRound } from "lucide-react";
+import { Copy, Mail, Plus, ShieldCheck, UserPlus, UserRound, UsersRound } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -163,15 +163,15 @@ export function UsersPage() {
           }}
         >
           <label className="f">
-            Full name <Input name="name" required />
+            Full name <Input name="name" required icon={UserRound} placeholder="e.g. Aline Uwase" />
           </label>
           <label className="f">
-            Email <Input name="email" type="email" />
+            Email <Input name="email" type="email" icon={Mail} placeholder="name@example.com" />
           </label>
           <label className="f">
             Role{" "}
             <Select value={role} onValueChange={setRole}>
-              <SelectTrigger aria-label="Role">
+              <SelectTrigger aria-label="Role" icon={ShieldCheck}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -203,6 +203,8 @@ export function UsersPage() {
             <Input
               type="email"
               name="invite-email"
+              icon={Mail}
+              placeholder="name@example.com"
               autoComplete="email"
               required
               value={inviteEmail}
@@ -212,7 +214,7 @@ export function UsersPage() {
           <label className="f">
             Role
             <Select value={inviteRole} onValueChange={setInviteRole}>
-              <SelectTrigger aria-label="Invite role">
+              <SelectTrigger aria-label="Invite role" icon={ShieldCheck}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

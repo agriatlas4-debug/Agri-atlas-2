@@ -223,6 +223,130 @@ label.f {
   color: var(--ink-2);
 }
 
+/* --------------------------------------------------------------------------
+   .field — the one input style in the product.
+
+   Taken from the sign-in screen: a 54px box, 8px radius, 15px medium type, a
+   white fill on the light theme and a focus state that tints the border and
+   adds a 3px glow. Text inputs, the select trigger and the auth fields all
+   compose this class, so a form row cannot mix two looks. The colours are the
+   --field-* tokens; the auth card pins them to the light values because that
+   panel is a fixed light surface.
+   -------------------------------------------------------------------------- */
+.field {
+  height: 54px;
+  min-width: 0;
+  padding: 0 14px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--field-ink);
+  font-size: 15px;
+  font-weight: 500;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.field::placeholder {
+  color: var(--field-placeholder);
+  opacity: 1;
+}
+
+.field:focus-within {
+  outline: none;
+  border-color: var(--field-focus);
+  box-shadow: 0 0 0 3px var(--field-ring);
+}
+
+/* With a leading icon: the box stays .field, the input inside goes bare so the
+   whole thing still reads as one control — the shape the sign-in fields use. */
+.field--icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.field--icon > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.field--icon > input::placeholder {
+  color: var(--field-placeholder);
+  opacity: 1;
+}
+
+.field--icon > svg {
+  flex: none;
+  color: var(--field-placeholder);
+}
+
+.field--icon:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.field:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+/* Custom calendar (ui/date-picker.tsx): react-day-picker puts the state on
+   the day cell (data-selected / data-today / data-outside), so the token
+   colours for the day button live here rather than in utility classes. These
+   rules stay in the components layer on purpose: a bg-transparent utility on
+   the button would outrank them (utilities layer wins over components), which
+   is why the base/hover treatment is spelled out here too. */
+.agri-calendar [data-day] > button {
+  background: transparent;
+}
+
+.agri-calendar [data-day] > button:hover {
+  background: var(--sprout);
+}
+
+.agri-calendar [data-selected] > button {
+  background: var(--leaf);
+  color: var(--on-leaf);
+  font-weight: 600;
+}
+
+.agri-calendar [data-selected] > button:hover {
+  background: color-mix(in srgb, var(--leaf) 82%, black);
+}
+
+.agri-calendar [data-today] > button {
+  color: var(--leaf);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--leaf);
+}
+
+.agri-calendar [data-selected][data-today] > button {
+  color: var(--on-leaf);
+  box-shadow: inset 0 0 0 1.5px var(--on-leaf);
+}
+
+.agri-calendar [data-outside] > button {
+  opacity: .35;
+}
+
+.agri-calendar [data-disabled] > button {
+  opacity: .4;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field {
+    transition: none;
+  }
+}
+
 .check {
   display: flex;
   gap: 10px;

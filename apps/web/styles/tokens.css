@@ -34,6 +34,15 @@
   --ink-2: #3c5146;
   --ink-3: #68786f;
 
+  /* the field box — one style for every input, select and text field, taken
+     from the sign-in screen (see `.field` in components.css) */
+  --field-bg: #ffffff;
+  --field-line: #d5e0d9;
+  --field-ink: #15241c;
+  --field-placeholder: #8a9790;
+  --field-focus: #3e8b59;
+  --field-ring: rgba(62, 139, 89, .14);
+
   /* status */
   --good: #1c5a35;
   --good-bg: #eff8f0;
@@ -75,6 +84,14 @@
   --ink: #e8f2ea;
   --ink-2: #b9c9bf;
   --ink-3: #8ba295;
+
+  /* fields sit on the card, so they take the page fill to read as inset */
+  --field-bg: #0a1a14;
+  --field-line: #1e3a2c;
+  --field-ink: #e8f2ea;
+  --field-placeholder: #8ba295;
+  --field-focus: #a5e8c4;
+  --field-ring: rgba(165, 232, 196, .18);
 
   --good: #7fd6a8;
   --good-bg: #14301f;
