@@ -10,6 +10,9 @@ import { AuthProvider, useAuth } from "@/state/auth-provider";
 
 const AUTH_PATHS = new Set(["/sign-in", "/create-account", "/forgot-password", "/reset-password"]);
 
+/** Public marketing page: rendered bare, no session, no app shell. */
+const PUBLIC_PATHS = new Set(["/landing"]);
+
 /**
  * Routes that still build but are not part of the product any more. No nav
  * entry points at them; visiting one lands on the overview instead.
@@ -37,6 +40,7 @@ function RouteContent({ children }: { children: ReactNode }) {
   const { ready, user, error, refresh } = useAuth();
   const path = (pathname ?? "/").replace(/\/+$/, "") || "/";
   const authRoute = AUTH_PATHS.has(path);
+  const publicRoute = PUBLIC_PATHS.has(path);
 
   const [retrying, setRetrying] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -65,8 +69,8 @@ function RouteContent({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (authRoute && user) router.replace("/");
-    else if (!authRoute && !user && !error) router.replace("/sign-in/");
-  }, [authRoute, error, ready, router, user]);
+    else if (!authRoute && !publicRoute && !user && !error) router.replace("/sign-in/");
+  }, [authRoute, error, publicRoute, ready, router, user]);
 
   useEffect(() => {
     if (!ready || authRoute || !user) return;
@@ -107,6 +111,10 @@ function RouteContent({ children }: { children: ReactNode }) {
       window.clearTimeout(fire);
     };
   }, [attempts, error, retry, retrying]);
+
+  if (publicRoute) {
+    return <>{children}</>;
+  }
 
   if (authRoute) {
     if (ready && user) {

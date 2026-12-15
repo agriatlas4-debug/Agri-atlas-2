@@ -519,6 +519,10 @@ def register_auth_guards(app) -> None:
         if path.startswith("/_next/") or path in {"/favicon.svg", "/greenhouse-auth.jpg", "/robots.txt"}:
             return None
 
+        if path == "/landing":
+            # Public project page: no session needed, logged-in or not.
+            return None
+
         if path in {"/sign-in", "/create-account", "/forgot-password", "/reset-password"}:
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
                 return redirect("/")

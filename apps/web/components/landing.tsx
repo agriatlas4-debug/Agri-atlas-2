@@ -1,0 +1,392 @@
+"use client";
+
+/* ==========================================================================
+   Landing — public project page for Agri-Atlas.
+   No session, no app shell: rendered bare by RouteFrame. The hero status
+   card is live data from GET /api/health (public), so what visitors see is
+   the actual prototype state, including honest "not measured yet" channels.
+   ========================================================================== */
+
+import Link from "next/link";
+import { useEffect, useState, type ComponentType } from "react";
+import {
+  Activity,
+  ArrowRight,
+  Camera,
+  Check,
+  Clock,
+  Cpu,
+  Gauge,
+  Leaf,
+  ShieldCheck,
+  Sprout,
+  Thermometer,
+  Wifi,
+} from "lucide-react";
+
+import { Brand } from "@/components/brand";
+import { apiUrl } from "@/lib/api";
+
+interface LiveStatus {
+  history_rows?: number;
+  device?: { online?: boolean; last_seen?: string | null; name?: string };
+  camera?: {
+    available?: boolean;
+    last_result?: { label?: string; confidence?: number; t?: string } | null;
+  };
+  models?: { forecast?: boolean; vision?: boolean };
+}
+
+const LABEL_TEXT: Record<string, string> = {
+  healthy: "Healthy",
+  early_blight: "Early blight pattern",
+  late_blight: "Late blight pattern",
+  uncertain: "Uncertain — retake closer",
+};
+
+function useLiveStatus(): LiveStatus | null {
+  const [status, setStatus] = useState<LiveStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(apiUrl("/api/health"), { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (live) setStatus(d);
+      })
+      .catch(() => {
+        /* offline landing still renders; status card shows fallback copy */
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return status;
+}
+
+const FEATURES: Array<{ icon: ComponentType<{ size?: number; className?: string }>; title: string; body: string }> = [
+  {
+    icon: Camera,
+    title: "Camera disease check",
+    body: "A photo of a potato leaf is classified on the greenhouse Pi itself — healthy, early blight or late blight — with a confidence score and a practical next step. No network needed for the diagnosis.",
+  },
+  {
+    icon: Thermometer,
+    title: "Live sensor monitoring",
+    body: "Air temperature, humidity, CO₂ estimate and soil N/P/K stream into the dashboard every 5 minutes. Channels a sensor cannot read show “No data” — never invented values.",
+  },
+  {
+    icon: Gauge,
+    title: "Automated greenhouse control",
+    body: "Crop-stage rules (ventilation, shade, misting, irrigation, dosing) run on the server and drive relays on the Pi. If the link drops for 3 minutes, every relay fails safe to off.",
+  },
+  {
+    icon: Activity,
+    title: "Forecast & fault alerts",
+    body: "1 h / 3 h LightGBM forecasts and sensor-fault detection (drift, stuck, spike, dropout) watch over the targets. The model retrains on real greenhouse logs as they accumulate.",
+  },
+  {
+    icon: Wifi,
+    title: "Live dashboard",
+    body: "Readings arrive over a persistent stream — the farmer sees the same numbers the controller acts on, from the field or from town, on phone or laptop.",
+  },
+  {
+    icon: Cpu,
+    title: "Edge-first by design",
+    body: "The Raspberry Pi reads sensors, takes photos and drives relays. Frames buffer locally when the network is down and replay safely — ingest is idempotent, so nothing duplicates.",
+  },
+];
+
+const SENSORS: Array<{ name: string; detail: string; state: "live" | "wiring" | "roadmap" }> = [
+  { name: "Air temperature & humidity", detail: "DHT11 on the Pi", state: "live" },
+  { name: "CO₂ (estimated)", detail: "MQ135 air-quality sensor", state: "wiring" },
+  { name: "Soil N · P · K", detail: "RS485 probe via Nano bridge", state: "wiring" },
+  { name: "Soil moisture & temperature", detail: "7-in-1 probe (roadmap)", state: "roadmap" },
+  { name: "Soil pH & EC", detail: "7-in-1 probe (roadmap)", state: "roadmap" },
+  { name: "Leaf disease", detail: "CSI camera + MobileNetV3 on the Pi", state: "live" },
+];
+
+const STATE_TEXT = { live: "Live now", wiring: "Being restored", roadmap: "Roadmap" } as const;
+
+export function LandingPage() {
+  const status = useLiveStatus();
+  const last = status?.camera?.last_result ?? null;
+  const deviceOnline = status?.device?.online === true;
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      {/* ------------------------------------------------------------ header */}
+      <header className="sticky top-0 z-40 border-b border-black/10 bg-background/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3">
+          <Brand />
+          <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Landing">
+            <a href="#features">Features</a>
+            <a href="#how">How it works</a>
+            <a href="#sensors">Sensors</a>
+            <a href="#roadmap">Roadmap</a>
+          </nav>
+          <Link
+            href="/sign-in"
+            className="inline-flex items-center gap-2 rounded-full bg-leaf px-4 py-2 text-sm font-semibold text-on-leaf hover:opacity-90"
+          >
+            Open dashboard <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+      </header>
+
+      {/* -------------------------------------------------------------- hero */}
+      <section className="bg-leaf text-on-leaf">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-16 lg:grid-cols-2 lg:py-24">
+          <div>
+            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold tracking-wide uppercase">
+              <Sprout size={14} aria-hidden="true" /> Kinigi potato greenhouse · Working prototype
+            </p>
+            <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl">
+              Spot blight before it spreads. Control the greenhouse from anywhere.
+            </h1>
+            <p className="mt-5 max-w-xl text-base/7 opacity-90">
+              Agri-Atlas pairs a camera that recognises potato disease on the greenhouse Raspberry Pi
+              with live soil and air sensing and automated control — so problems are caught in hours,
+              not after the canopy is lost.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link
+                href="/sign-in"
+                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-leaf hover:opacity-90"
+              >
+                Open the live dashboard <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <a
+                href="#how"
+                className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3 font-semibold hover:bg-white/10"
+              >
+                How it works
+              </a>
+            </div>
+            <dl className="mt-10 grid max-w-xl grid-cols-3 gap-4 text-center">
+              <div>
+                <dt className="text-xs tracking-wide uppercase opacity-75">Disease model</dt>
+                <dd className="mt-1 text-2xl font-bold">99.1%</dd>
+                <dd className="text-xs opacity-75">held-out test photos</dd>
+              </div>
+              <div>
+                <dt className="text-xs tracking-wide uppercase opacity-75">Reading cycle</dt>
+                <dd className="mt-1 text-2xl font-bold">5 min</dd>
+                <dd className="text-xs opacity-75">sensor → server → relays</dd>
+              </div>
+              <div>
+                <dt className="text-xs tracking-wide uppercase opacity-75">Fail-safe</dt>
+                <dd className="mt-1 text-2xl font-bold">180 s</dd>
+                <dd className="text-xs opacity-75">relays off if link is lost</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="relative">
+            <img
+              src="/greenhouse-auth.jpg"
+              alt="Potato plants growing inside a greenhouse"
+              className="aspect-[4/3] w-full rounded-3xl object-cover shadow-2xl"
+            />
+            <div className="absolute -bottom-6 left-5 max-w-sm rounded-2xl bg-background p-4 text-foreground shadow-xl">
+              <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-leaf uppercase">
+                <Camera size={14} aria-hidden="true" /> Latest camera check
+              </p>
+              {last ? (
+                <>
+                  <p className="mt-1 text-lg font-bold">
+                    {LABEL_TEXT[last.label ?? ""] ?? last.label}
+                    {typeof last.confidence === "number" ? (
+                      <span className="ml-2 text-sm font-semibold text-leaf">
+                        {Math.round(last.confidence * 100)}%
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="text-sm text-foreground/70">
+                    {last.t ? `Taken ${last.t}` : "From the greenhouse Pi"}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 font-semibold">
+                  {status ? "Waiting for the first photo check…" : "Live status unavailable right now"}
+                </p>
+              )}
+              <p className="mt-2 flex items-center gap-2 text-sm text-foreground/70">
+                <span className={`inline-block h-2 w-2 rounded-full ${deviceOnline ? "bg-leaf-2" : "bg-red-500"}`} aria-hidden="true" />
+                {status
+                  ? deviceOnline
+                    ? `Greenhouse device online · ${status.history_rows ?? 0} readings stored`
+                    : "Greenhouse device offline — showing last known state"
+                  : "Connecting to the farm server…"}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------------------------------------------------- problem */}
+      <section className="mx-auto max-w-6xl px-5 py-16">
+        <h2 className="text-3xl font-bold">Why Kinigi potatoes need this</h2>
+        <div className="mt-8 grid gap-5 md:grid-cols-3">
+          {[
+            {
+              title: "Disease moves faster than visits",
+              body: "Late blight thrives in cool, wet highland weather and can take a field in days. A camera that checks leaves every few minutes catches the first spots while there is still time to act.",
+            },
+            {
+              title: "Soil stress is invisible",
+              body: "Too little moisture, wrong pH or unbalanced NPK stunt tubers long before leaves yellow. Continuous sensing turns guesswork fertilising into measured decisions.",
+            },
+            {
+              title: "Greenhouse climate drifts",
+              body: "Heat spikes at tuber initiation or humidity above 85% invites disease. Automated ventilation, shade and misting react in minutes — at night and on weekends too.",
+            },
+          ].map((c) => (
+            <article key={c.title} className="rounded-2xl border border-black/10 bg-soil-bg p-6">
+              <h3 className="text-lg font-bold">{c.title}</h3>
+              <p className="mt-2 text-sm/6 text-foreground/75">{c.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* ---------------------------------------------------------- features */}
+      <section id="features" className="border-y border-black/10 bg-soil-bg/60">
+        <div className="mx-auto max-w-6xl px-5 py-16">
+          <h2 className="text-3xl font-bold">What the prototype does today</h2>
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((f) => (
+              <article key={f.title} className="rounded-2xl border border-black/10 bg-background p-6">
+                <span className="inline-flex rounded-xl bg-leaf p-2.5 text-on-leaf">
+                  <f.icon size={20} aria-hidden="true" />
+                </span>
+                <h3 className="mt-4 text-lg font-bold">{f.title}</h3>
+                <p className="mt-2 text-sm/6 text-foreground/75">{f.body}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------- how it works */}
+      <section id="how" className="mx-auto max-w-6xl px-5 py-16">
+        <h2 className="text-3xl font-bold">How it works</h2>
+        <ol className="mt-8 grid gap-5 md:grid-cols-3">
+          {[
+            {
+              step: "1",
+              title: "The Pi watches the greenhouse",
+              body: "A Raspberry Pi reads air and soil sensors every 5 minutes, photographs leaves on schedule or on request, and classifies each photo locally with the ONNX model.",
+            },
+            {
+              step: "2",
+              title: "The server decides",
+              body: "Frames are posted to the cloud API, which stores them, runs the Kinigi crop-stage rules R1–R7 plus safety interlocks, and answers with the exact relay states to apply.",
+            },
+            {
+              step: "3",
+              title: "You see and control everything",
+              body: "The dashboard streams readings live, shows the latest camera verdict with probabilities, and lets signed-in operators override any actuator. Viewers stay read-only.",
+            },
+          ].map((s) => (
+            <li key={s.step} className="rounded-2xl border border-black/10 p-6">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-leaf text-lg font-bold text-on-leaf">
+                {s.step}
+              </span>
+              <h3 className="mt-4 text-lg font-bold">{s.title}</h3>
+              <p className="mt-2 text-sm/6 text-foreground/75">{s.body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* ----------------------------------------------------------- sensors */}
+      <section id="sensors" className="border-y border-black/10 bg-soil-bg/60">
+        <div className="mx-auto max-w-6xl px-5 py-16">
+          <h2 className="text-3xl font-bold">Sensors — honest by design</h2>
+          <p className="mt-3 max-w-3xl text-foreground/75">
+            Every channel in the dashboard either comes from a real sensor or shows “No data”.
+            There is no simulator in production.
+          </p>
+          <ul className="mt-8 divide-y divide-black/10 rounded-2xl border border-black/10 bg-background">
+            {SENSORS.map((s) => (
+              <li key={s.name} className="flex flex-wrap items-center gap-3 px-5 py-4">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                    s.state === "live" ? "bg-leaf text-on-leaf" : s.state === "wiring" ? "bg-amber-100 text-amber-900" : "bg-black/5 text-foreground/60"
+                  }`}
+                >
+                  {s.state === "live" ? <Check size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+                  {STATE_TEXT[s.state]}
+                </span>
+                <span className="font-semibold">{s.name}</span>
+                <span className="text-sm text-foreground/65">{s.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* ----------------------------------------------------------- roadmap */}
+      <section id="roadmap" className="mx-auto max-w-6xl px-5 py-16">
+        <h2 className="text-3xl font-bold">Roadmap</h2>
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
+          {[
+            {
+              title: "7-in-1 soil probe",
+              body: "Swap the NPK-only probe for the TR-RS 7-in-1: moisture, soil temperature, EC and pH go live with no code change — the Nano bridge already speaks both maps.",
+            },
+            {
+              title: "Retrain on real data",
+              body: "The forecaster ships trained on simulated seasons. After 3–4 weeks of real logs it retrains on the greenhouse itself and its published metrics become field truth.",
+            },
+            {
+              title: "Nutrient-stress vision",
+              body: "Extend the camera dataset with nitrogen-deficiency and pH-stress examples so leaf colour stops being a guess and becomes a measured second opinion.",
+            },
+            {
+              title: "Production hardening",
+              body: "PostgreSQL-backed cloud deployment, password-reset email and health monitoring are in place; the remaining step is restoring the CO₂/soil wiring checks on the Pi.",
+            },
+          ].map((r) => (
+            <article key={r.title} className="rounded-2xl border border-black/10 p-6">
+              <h3 className="flex items-center gap-2 text-lg font-bold">
+                <Leaf size={18} className="text-leaf" aria-hidden="true" /> {r.title}
+              </h3>
+              <p className="mt-2 text-sm/6 text-foreground/75">{r.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* -------------------------------------------------------------- cta */}
+      <section className="bg-leaf text-on-leaf">
+        <div className="mx-auto max-w-6xl px-5 py-16 text-center">
+          <ShieldCheck size={36} className="mx-auto" aria-hidden="true" />
+          <h2 className="mt-4 text-3xl font-bold">See your greenhouse the way Agri-Atlas does</h2>
+          <p className="mx-auto mt-3 max-w-2xl opacity-90">
+            Sign in to the live dashboard — readings, camera verdicts, forecasts and controls in one place.
+          </p>
+          <Link
+            href="/sign-in"
+            className="mt-7 inline-flex items-center gap-2 rounded-full bg-white px-7 py-3 font-semibold text-leaf hover:opacity-90"
+          >
+            Open the dashboard <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      {/* ----------------------------------------------------------- footer */}
+      <footer className="border-t border-black/10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-foreground/65">
+          <Brand />
+          <p>Smart greenhouse monitoring for Kinigi potatoes — prototype built on Raspberry Pi edge computing.</p>
+          <nav className="flex gap-5" aria-label="Footer">
+            <a href="#features">Features</a>
+            <a href="#how">How it works</a>
+            <Link href="/sign-in">Dashboard</Link>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}

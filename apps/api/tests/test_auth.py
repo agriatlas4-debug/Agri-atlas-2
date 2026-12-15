@@ -404,3 +404,10 @@ def test_reset_endpoints_require_allowed_origin_and_new_pages_are_public(app, se
     redirected = signed_in.get("/forgot-password/")
     assert redirected.status_code == 302
     assert redirected.headers["Location"] == "/"
+
+
+def test_landing_page_is_public_for_anonymous_visitors(anon_client):
+    """/landing is the public project page: no session, no sign-in redirect."""
+    response = anon_client.get("/landing/")
+    assert response.status_code != 302
+    assert "/sign-in" not in response.headers.get("Location", "")

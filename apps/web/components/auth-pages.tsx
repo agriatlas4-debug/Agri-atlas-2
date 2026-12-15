@@ -337,7 +337,8 @@ function SignInForm() {
           Continue with Google
         </button>
         <p className="auth-bottom-link">
-          New to Agri-Atlas? <Link href="/create-account">Create account</Link>
+          New to Agri-Atlas? <Link href="/create-account">Create account</Link> ·{" "}
+          <Link href="/landing">About the project</Link>
         </p>
       </div>
     </section>

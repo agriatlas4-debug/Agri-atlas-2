@@ -48,6 +48,7 @@ def test_legacy_html_links_redirect(client):
     assert client.get("/agri-atlas.html").status_code == 302
     assert client.get("/index.html").headers["Location"] == "/"
     assert client.get("/controls.html").headers["Location"] == "/controls"
+    assert client.get("/landing.html").headers["Location"] == "/landing"
 
 
 def test_api_paths_never_fall_through_to_the_spa(client, static_site):
