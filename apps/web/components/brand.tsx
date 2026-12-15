@@ -7,10 +7,14 @@ import Link from "next/link";
  *
  * Shared by the auth pages and the full-page session/offline screens so the
  * brand is defined once and an unreachable API still looks like this product.
+ *
+ * `onLeaf` switches the wordmark to `--on-leaf` for the landing header, which
+ * sits on the same `--leaf` fill as the hero (white in the light theme, near
+ * black in the dark one — the mark itself is unchanged).
  */
-export function Brand() {
+export function Brand({ onLeaf = false }: { onLeaf?: boolean }) {
   return (
-    <Link className="auth-brand" href="/" aria-label="Agri-Atlas home">
+    <Link className={onLeaf ? "auth-brand auth-brand--on-leaf" : "auth-brand"} href="/" aria-label="Agri-Atlas home">
       <svg className="auth-brand-mark" viewBox="0 0 32 32" aria-hidden="true">
         {/* Same artwork as public/favicon.svg: dark rounded badge, lime leaf,
             dark stem. Keep the two in sync when the mark changes. */}

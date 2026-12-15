@@ -115,6 +115,10 @@ const SENSORS: Array<{ name: string; detail: string; state: "live" | "wiring" | 
 
 const STATE_TEXT = { live: "Live now", wiring: "Being restored", roadmap: "Roadmap" } as const;
 
+/** Nav link inside the leaf-coloured header: on-leaf ink, lime rule on hover. */
+const HEADER_LINK =
+  "no-underline decoration-lime decoration-2 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf";
+
 export function LandingPage() {
   const status = useLiveStatus();
   const last = status?.camera?.last_result ?? null;
@@ -123,14 +127,15 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* ------------------------------------------------------------ header */}
-      <header className="sticky top-0 z-40 border-b border-black/10 bg-background/90 backdrop-blur">
+      {/* Same fill as the hero, so the bar and the hero read as one block. */}
+      <header className="sticky top-0 z-40 bg-leaf text-on-leaf">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3">
-          <Brand />
+          <Brand onLeaf />
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Landing">
-            <a className="no-underline hover:text-leaf" href="#features">Features</a>
-            <a className="no-underline hover:text-leaf" href="#how">How it works</a>
-            <a className="no-underline hover:text-leaf" href="#sensors">Sensors</a>
-            <a className="no-underline hover:text-leaf" href="#roadmap">Roadmap</a>
+            <Link className={HEADER_LINK} href="#features">Features</Link>
+            <Link className={HEADER_LINK} href="#how">How it works</Link>
+            <Link className={HEADER_LINK} href="#sensors">Sensors</Link>
+            <Link className={HEADER_LINK} href="#roadmap">Roadmap</Link>
           </nav>
           <Link
             href="/overview"
@@ -261,7 +266,7 @@ export function LandingPage() {
       </section>
 
       {/* ---------------------------------------------------------- features */}
-      <section id="features" className="border-y border-black/10">
+      <section id="features" className="scroll-mt-20 border-y border-black/10">
         <div className="mx-auto max-w-6xl px-5 py-16">
           <h2 className="text-3xl font-bold">
             <AccentRule />
@@ -282,7 +287,7 @@ export function LandingPage() {
       </section>
 
       {/* ------------------------------------------------------- how it works */}
-      <section id="how" className="mx-auto max-w-6xl px-5 py-16">
+      <section id="how" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-16">
         <h2 className="text-3xl font-bold">
           <AccentRule />
           How it works
@@ -317,7 +322,7 @@ export function LandingPage() {
       </section>
 
       {/* ----------------------------------------------------------- sensors */}
-      <section id="sensors" className="border-y border-black/10">
+      <section id="sensors" className="scroll-mt-20 border-y border-black/10">
         <div className="mx-auto max-w-6xl px-5 py-16">
           <h2 className="text-3xl font-bold">
             <AccentRule />
@@ -347,7 +352,7 @@ export function LandingPage() {
       </section>
 
       {/* ----------------------------------------------------------- roadmap */}
-      <section id="roadmap" className="mx-auto max-w-6xl px-5 py-16">
+      <section id="roadmap" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-16">
         <h2 className="text-3xl font-bold">
           <AccentRule />
           Roadmap
@@ -404,8 +409,8 @@ export function LandingPage() {
           <Brand />
           <p>Smart greenhouse monitoring for Kinigi potatoes — prototype built on Raspberry Pi edge computing.</p>
           <nav className="flex gap-5" aria-label="Footer">
-            <a className="no-underline hover:text-leaf" href="#features">Features</a>
-            <a className="no-underline hover:text-leaf" href="#how">How it works</a>
+            <Link className="no-underline hover:text-leaf" href="#features">Features</Link>
+            <Link className="no-underline hover:text-leaf" href="#how">How it works</Link>
             <Link className="no-underline hover:text-leaf" href="/overview">Dashboard</Link>
           </nav>
         </div>

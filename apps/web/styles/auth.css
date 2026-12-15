@@ -230,6 +230,19 @@
   color: #fff;
 }
 
+/* The landing header sits on the same --leaf fill as the hero, so the lockup
+   switches to on-leaf ink there (white in the light theme, near black in the
+   dark one, where --leaf is the light green). */
+.auth-brand--on-leaf,
+.auth-brand--on-leaf .auth-brand-copy strong,
+.auth-brand--on-leaf .auth-brand-copy small {
+  color: var(--on-leaf);
+}
+
+.auth-brand--on-leaf .auth-brand-copy small {
+  opacity: .8;
+}
+
 .auth-visual-content > .auth-brand {
   margin-bottom: clamp(38px, 5vh, 60px);
 }
