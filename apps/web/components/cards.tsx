@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartSkeleton } from "@/components/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -69,8 +70,14 @@ export function Tile({ channel }: { channel: SensorChannel }) {
       <div className="min-w-0">
         <div className="text-[13px] font-medium text-ink-2">{p.label}</div>
         <div className="num my-0.5 mb-1 text-[26px] leading-[1.15] font-bold">
-          {fmt(channel, value)}
-          <small className="ml-0.5 text-[15px] font-semibold text-ink-2">{p.unit}</small>
+          {readings._meta === undefined && value == null ? (
+            <Skeleton className="inline-block h-7 w-20 align-middle" />
+          ) : (
+            <>
+              {fmt(channel, value)}
+              <small className="ml-0.5 text-[15px] font-semibold text-ink-2">{p.unit}</small>
+            </>
+          )}
         </div>
         <div
           className={cn(
@@ -78,8 +85,14 @@ export function Tile({ channel }: { channel: SensorChannel }) {
             toneText,
           )}
         >
-          <span className="size-2 rounded-full bg-current" />
-          {value == null ? "No data" : LVL_TXT[status.lvl]}
+          {readings._meta === undefined && value == null ? (
+            <Skeleton className="h-3.5 w-16" />
+          ) : (
+            <>
+              <span className="size-2 rounded-full bg-current" />
+              {value == null ? "No data" : LVL_TXT[status.lvl]}
+            </>
+          )}
         </div>
         <div className="text-[11.5px] text-ink-3">{rangeText(fmtRange(channel, stage))}</div>
       </div>
@@ -121,7 +134,8 @@ export function ReadingsBand({ channels }: { channels: SensorChannel[] }) {
           const p = param(channel);
           const value = readings[channel];
           const status = live[channel] ?? ({ lvl: "none" } as { lvl: Level });
-          const dim = value == null;
+          const awaiting = readings._meta === undefined && value == null;
+          const dim = value == null && !awaiting;
           return (
             <div key={channel} className="min-w-0 border-t border-line pt-2.5">
               <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink-3">
@@ -133,8 +147,14 @@ export function ReadingsBand({ channels }: { channels: SensorChannel[] }) {
                   dim && "text-ink-3 opacity-60",
                 )}
               >
-                {fmt(channel, value)}
-                <small className="ml-0.5 text-[13px] font-semibold text-ink-2">{p.unit}</small>
+                {awaiting ? (
+                  <Skeleton className="inline-block h-6 w-16 align-middle" />
+                ) : (
+                  <>
+                    {fmt(channel, value)}
+                    <small className="ml-0.5 text-[13px] font-semibold text-ink-2">{p.unit}</small>
+                  </>
+                )}
               </div>
               <div
                 className={cn(
@@ -151,8 +171,14 @@ export function ReadingsBand({ channels }: { channels: SensorChannel[] }) {
                   dim && "opacity-60",
                 )}
               >
-                <span className="size-1.5 rounded-full bg-current" />
-                {value == null ? "No data" : LVL_TXT[status.lvl]}
+                {awaiting ? (
+                  <Skeleton className="h-3 w-12" />
+                ) : (
+                  <>
+                    <span className="size-1.5 rounded-full bg-current" />
+                    {value == null ? "No data" : LVL_TXT[status.lvl]}
+                  </>
+                )}
               </div>
               <div className={cn("text-[11.5px] text-ink-3", dim && "opacity-60")}>
                 {rangeText(fmtRange(channel, stage))}
@@ -449,16 +475,20 @@ export function TrendCard() {
           </ToggleGroup>
         </CardActions>
       </CardHeader>
-      <LineChart
-        series={[
-          {
-            color: P[key]!.grp === "soil" ? "var(--soil)" : "var(--leaf)",
-            pts: history[key] ?? [],
-          },
-        ]}
-        band={spec?.g ?? null}
-        yLabel={P[key]!.label}
-      />
+      {(history[key] ?? []).length === 0 ? (
+        <ChartSkeleton height={220} />
+      ) : (
+        <LineChart
+          series={[
+            {
+              color: P[key]!.grp === "soil" ? "var(--soil)" : "var(--leaf)",
+              pts: history[key] ?? [],
+            },
+          ]}
+          band={spec?.g ?? null}
+          yLabel={P[key]!.label}
+        />
+      )}
       <div className="tiny muted">
         {P[key]!.label} in {P[key]!.unit || "pH units"}. Shaded band is the optimal range for stage{" "}
         {stage || "–"}.

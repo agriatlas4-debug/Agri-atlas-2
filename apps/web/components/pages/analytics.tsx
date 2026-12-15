@@ -7,6 +7,7 @@
 import { ChartNoAxesColumn } from "lucide-react";
 
 import { StatCard } from "@/components/cards";
+import { ChartSkeleton } from "@/components/skeletons";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -67,12 +68,16 @@ export function AnalyticsPage() {
             </ToggleGroup>
           </CardActions>
         </CardHeader>
-        <LineChart
-          series={[{ color, pts: points }]}
-          band={spec?.g ?? null}
-          h={260}
-          yLabel={P[key]?.label}
-        />
+        {points.length === 0 ? (
+          <ChartSkeleton height={260} />
+        ) : (
+          <LineChart
+            series={[{ color, pts: points }]}
+            band={spec?.g ?? null}
+            h={260}
+            yLabel={P[key]?.label}
+          />
+        )}
         <div className="legend mt-1.5">
           <span>
             <i style={{ background: color }} />

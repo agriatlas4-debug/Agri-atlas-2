@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppShell } from "@/components/shell";
+import { DashboardSkeleton, SessionSkeleton } from "@/components/skeletons";
 import { StatusScreen } from "@/components/status-screen";
 import { FarmProvider } from "@/state/farm-provider";
 import { AuthProvider, useAuth } from "@/state/auth-provider";
@@ -156,13 +157,7 @@ function RouteContent({ children }: { children: ReactNode }) {
 
   if (authRoute) {
     if (ready && user) {
-      return (
-        <StatusScreen
-          state="loading"
-          title="Opening your dashboard…"
-          description="Loading your greenhouse data."
-        />
-      );
+      return <SessionSkeleton />;
     }
     if (error) {
       return <ServerDownScreen countdown={countdown} retrying={retrying} onRetry={manualRetry} />;
@@ -181,24 +176,16 @@ function RouteContent({ children }: { children: ReactNode }) {
     if (error) {
       return <ServerDownScreen countdown={countdown} retrying={retrying} onRetry={manualRetry} />;
     }
-    return (
-      <StatusScreen
-        state="loading"
-        title="Checking your session…"
-        description="One moment while we confirm your sign-in."
-      />
-    );
+    return <SessionSkeleton />;
   }
 
   // Hidden routes are never rendered: the effect above sends the browser to
   // the overview, and this keeps the retired page from flashing first.
   if (HIDDEN_PATHS.has(path)) {
     return (
-      <StatusScreen
-        state="loading"
-        title="Opening your dashboard…"
-        description="Loading your greenhouse data."
-      />
+      <div className="content">
+        <DashboardSkeleton />
+      </div>
     );
   }
 

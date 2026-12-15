@@ -10,6 +10,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LogOut } from "lucide-react";
 
+import { DashboardSkeleton } from "@/components/skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Icon } from "@/lib/icons";
 import { PAGES, pageForPath } from "@/lib/config";
 import { dayNow, stageNow } from "@/lib/time";
@@ -30,7 +32,7 @@ const BRAND_MARK = (
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const active = pageForPath(pathname);
-  const { settings, connected, device } = useFarm();
+  const { ready, settings, connected, device } = useFarm();
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [clock, setClock] = useState("");
@@ -146,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div>
             <h1 id="pageTitle">{active.label}</h1>
             <div className="sub" id="pageSub">
-              {sub}
+              {ready ? sub : <Skeleton className="h-3.5 w-44" />}
             </div>
           </div>
           <div className="top-right">
@@ -160,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className="content" id="view" tabIndex={-1}>
-          {children}
+          {ready ? children : <DashboardSkeleton />}
         </main>
       </div>
     </div>
