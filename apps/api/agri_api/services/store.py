@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'Viewer',
     email TEXT NOT NULL DEFAULT '',
-    active INTEGER NOT NULL DEFAULT 1
+    active INTEGER NOT NULL DEFAULT 1,
+    invite_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS auth_accounts (
@@ -216,7 +217,8 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'Viewer',
     email TEXT NOT NULL DEFAULT '',
-    active SMALLINT NOT NULL DEFAULT 1
+    active SMALLINT NOT NULL DEFAULT 1,
+    invite_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS auth_accounts (
@@ -375,6 +377,20 @@ class Store:
         script = SCHEMA_POSTGRES if self.backend == db.POSTGRES else SCHEMA
         with self.connect() as con:
             con.executescript(script)
+            # Databases created before users.invite_code existed keep the old
+            # shape; CREATE TABLE IF NOT EXISTS does not add columns.
+            if self.backend == db.POSTGRES:
+                present = con.execute(
+                    "SELECT 1 AS present FROM information_schema.columns "
+                    "WHERE table_name = 'users' AND column_name = 'invite_code'"
+                ).fetchone()
+            else:
+                present = next(
+                    (r for r in con.execute("PRAGMA table_info(users)").fetchall() if r["name"] == "invite_code"),
+                    None,
+                )
+            if present is None:
+                con.execute("ALTER TABLE users ADD COLUMN invite_code TEXT")
 
     def seed(self) -> None:
         """Insert defaults only when a table is empty; never overwrite edits."""
@@ -716,7 +732,7 @@ class Store:
     def add_user(self, data: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise ValueError("User must be an object.")
-        allowed = {"name", "email", "role", "active"}
+        allowed = {"name", "email", "role", "active", "inviteCode"}
         unknown = sorted(set(data) - allowed)
         if unknown:
             raise ValueError(f"Unknown user field(s): {', '.join(unknown)}.")
@@ -724,10 +740,11 @@ class Store:
         email = require_email(data.get("email"))
         role = require_enum(data.get("role"), "Role", USER_ROLES, default="Viewer")
         active = require_bool(data["active"], "Active") if "active" in data else True
+        invite_code = require_text(data["inviteCode"], "Invite code", 256, required=False) if "inviteCode" in data else None
         with self.connect() as con:
             user_id = con.insert_id(
-                "INSERT INTO users (name, role, email, active) VALUES (?, ?, ?, ?)",
-                (name, role, email, 1 if active else 0),
+                "INSERT INTO users (name, role, email, active, invite_code) VALUES (?, ?, ?, ?, ?)",
+                (name, role, email, 1 if active else 0, invite_code or None),
             )
         return self.user(user_id)
 
@@ -745,7 +762,7 @@ class Store:
     def update_user(self, user_id: int, patch: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(patch, dict):
             raise ValueError("User update must be an object.")
-        allowed = {"name", "email", "role", "active"}
+        allowed = {"name", "email", "role", "active", "inviteCode"}
         unknown = sorted(set(patch) - allowed)
         if unknown:
             raise ValueError(f"Unknown user field(s): {', '.join(unknown)}.")
@@ -754,6 +771,7 @@ class Store:
         email = require_email(patch["email"]) if "email" in patch else str(user["email"])
         name = require_text(patch["name"], "Full name", 120) if "name" in patch else user["name"]
         role = require_enum(patch["role"], "Role", USER_ROLES) if "role" in patch else user["role"]
+        invite_code = require_text(patch["inviteCode"], "Invite code", 256, required=False) if "inviteCode" in patch else None
         with self.connect() as con:
             con.execute(
                 "UPDATE users SET name = ?, role = ?, email = ?, active = ? WHERE id = ?",
@@ -763,6 +781,11 @@ class Store:
                 "UPDATE auth_accounts SET email = ? WHERE user_id = ?",
                 (email.lower(), user_id),
             )
+            if "inviteCode" in patch:
+                con.execute(
+                    "UPDATE users SET invite_code = ? WHERE id = ?",
+                    (invite_code or None, user_id),
+                )
         return self.user(user_id)
 
     def delete_user(self, user_id: int) -> bool:

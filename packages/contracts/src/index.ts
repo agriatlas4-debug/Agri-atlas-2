@@ -382,6 +382,8 @@ export interface TeamUser {
   email: string;
   active: boolean;
   has_account?: boolean;
+  /** Reusable invite code bound to this user's email, set by an admin. */
+  invite_code?: string | null;
 }
 
 export interface AlertEvent {

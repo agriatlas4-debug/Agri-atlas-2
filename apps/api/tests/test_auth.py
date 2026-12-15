@@ -451,3 +451,94 @@ def test_auth_rejects_non_string_inputs(anon_client):
         headers=ORIGIN,
     )
     assert bad_reset.status_code == 400
+
+
+def test_admin_sets_reusable_per_user_invite_code(client, app):
+    """A seeded user (email, role) gets an invite_code column value.
+
+    Registration with that code is email-bound, lands on the user's role and
+    does not consume the code - unlike the one-time auth_invites rows.
+    """
+    seeded = client.get("/api/users").get_json()
+    aline = next(u for u in seeded if u["email"] == "aline@agri-atlas.rw")
+
+    patched = client.patch(f"/api/users/{aline['id']}", json={"inviteCode": "KINIGI-TEST123"})
+    assert patched.status_code == 200
+    assert patched.get_json()["invite_code"] == "KINIGI-TEST123"
+
+    anon = app.test_client()
+    anon.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+
+    wrong_email = anon.post(
+        "/api/auth/register",
+        json=_registration_payload(username="aline.uwase", email="other@example.rw", inviteCode="KINIGI-TEST123"),
+        headers=ORIGIN,
+    )
+    assert wrong_email.status_code == 400
+
+    ok = anon.post(
+        "/api/auth/register",
+        json=_registration_payload(username="aline.uwase", email="aline@agri-atlas.rw", inviteCode="KINIGI-TEST123"),
+        headers=ORIGIN,
+    )
+    assert ok.status_code == 201
+    assert ok.get_json()["user"]["role"] == "Agronomist"
+
+    # Reusable: the code is still on the row, and reusing it reaches the
+    # duplicate-account check (409) instead of "invalid code" (400).
+    users = client.get("/api/users").get_json()
+    assert next(u for u in users if u["id"] == aline["id"])["invite_code"] == "KINIGI-TEST123"
+    again = anon.post(
+        "/api/auth/register",
+        json=_registration_payload(username="aline.two", email="aline@agri-atlas.rw", inviteCode="KINIGI-TEST123"),
+        headers=ORIGIN,
+    )
+    assert again.status_code == 409
+
+
+def test_viewer_cannot_set_an_invite_code(client, app):
+    created = client.post("/api/auth/invites", json={"email": "viewer2@example.rw", "role": "Viewer"})
+    assert created.status_code == 201
+    invite_code = created.get_json()["code"]
+
+    viewer = app.test_client()
+    viewer.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    registered = viewer.post(
+        "/api/auth/register",
+        json=_registration_payload(username="viewer.two", email="viewer2@example.rw", inviteCode=invite_code),
+        headers=ORIGIN,
+    )
+    assert registered.status_code == 201
+
+    users = client.get("/api/users").get_json()
+    aline = next(u for u in users if u["email"] == "aline@agri-atlas.rw")
+    response = viewer.patch(
+        f"/api/users/{aline['id']}",
+        json={"inviteCode": "KINIGI-TEST123"},
+        headers={"X-Agri-CSRF-Token": registered.get_json()["csrfToken"]},
+    )
+    assert response.status_code == 403
+
+
+def test_migrate_adds_invite_code_to_an_existing_users_table(tmp_path):
+    """Older databases have no invite_code; migrate() must add it in place."""
+    import datetime as dt
+    import sqlite3
+
+    from agri_api.services.store import Store
+
+    db_path = tmp_path / "old.db"
+    con = sqlite3.connect(db_path)
+    con.execute(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+        "role TEXT NOT NULL DEFAULT 'Viewer', email TEXT NOT NULL DEFAULT '', "
+        "active INTEGER NOT NULL DEFAULT 1)"
+    )
+    con.commit()
+    con.close()
+
+    store = Store(db_path, dt.date(2026, 8, 10))
+    store.migrate()
+    with store.connect() as con:
+        columns = [row["name"] for row in con.execute("PRAGMA table_info(users)").fetchall()]
+    assert "invite_code" in columns

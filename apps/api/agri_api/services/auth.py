@@ -205,15 +205,25 @@ class AuthService:
                 account_count = int(con.execute("SELECT COUNT(*) AS count FROM auth_accounts").fetchone()["count"])
                 invite_id: int | None = None
                 if account_count == 0:
-                    bootstrap = self.settings.bootstrap_invite
-                    if not bootstrap:
-                        raise AuthError(
-                            "Registration is not configured. Ask the administrator to set AGRI_BOOTSTRAP_INVITE.",
-                            503,
-                        )
-                    if not hmac.compare_digest(code_hash, _token_hash(bootstrap)):
-                        raise AuthError("Invite code is invalid, expired or already used.", 400)
-                    role = "Admin"
+                    # First account: a per-user invite_code in the users table
+                    # wins; AGRI_BOOTSTRAP_INVITE is only a fallback for a
+                    # brand-new deployment that has no code set yet.
+                    row = con.execute(
+                        "SELECT email, role FROM users WHERE invite_code = ?",
+                        (code,),
+                    ).fetchone()
+                    if row is not None and _normal_email(str(row["email"])) == _normal_email(email):
+                        role = str(row["role"])
+                    else:
+                        bootstrap = self.settings.bootstrap_invite
+                        if not bootstrap:
+                            raise AuthError(
+                                "Registration is not configured. Ask the administrator to set an invite code.",
+                                503,
+                            )
+                        if not hmac.compare_digest(code_hash, _token_hash(bootstrap)):
+                            raise AuthError("Invite code is invalid, expired or already used.", 400)
+                        role = "Admin"
                 else:
                     invite = con.execute(
                         "SELECT id, email, role, expires_at, used_at, revoked_at "
@@ -221,15 +231,23 @@ class AuthService:
                         (code_hash,),
                     ).fetchone()
                     if (
-                        invite is None
-                        or invite["used_at"] is not None
-                        or invite["revoked_at"] is not None
-                        or str(invite["expires_at"]) <= now
-                        or _normal_email(invite["email"]) != email
+                        invite is not None
+                        and invite["used_at"] is None
+                        and invite["revoked_at"] is None
+                        and str(invite["expires_at"]) > now
+                        and _normal_email(invite["email"]) == _normal_email(email)
                     ):
-                        raise AuthError("Invite code is invalid, expired or already used.", 400)
-                    invite_id = int(invite["id"])
-                    role = str(invite["role"])
+                        invite_id = int(invite["id"])
+                        role = str(invite["role"])
+                    else:
+                        row = con.execute(
+                            "SELECT email, role FROM users WHERE invite_code = ?",
+                            (code,),
+                        ).fetchone()
+                        if row is None or _normal_email(str(row["email"])) != _normal_email(email):
+                            raise AuthError("Invite code is invalid, expired or already used.", 400)
+                        invite_id = None
+                        role = str(row["role"])
 
                 duplicate = con.execute(
                     "SELECT 1 FROM auth_accounts "

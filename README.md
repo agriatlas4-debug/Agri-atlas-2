@@ -101,11 +101,21 @@ as the API (the Pi has no Node runtime).
 ## Accounts and access
 
 The dashboard uses invite-only username/email and password accounts. The first
-account becomes the farm administrator. Generate a one-time bootstrap code and
-set it as `AGRI_BOOTSTRAP_INVITE` before starting the API:
+account becomes the farm administrator. Each user row carries a reusable,
+email-bound `invite_code` column: an Admin sets it in **Users** (PATCH
+`/api/users/<id>` with `inviteCode`), and registering with that code and the
+user's email creates the account with that user's role. For the very first
+account on a fresh database, set the seeded administrator's code directly:
+
+```sql
+UPDATE users SET invite_code = 'KINIGI-XXXXXXXX' WHERE email = 'you@example.rw';
+```
+
+then register at `/create-account` with that email and code. As a fallback for
+a brand-new deployment with no code in the database yet, the one-time
+`AGRI_BOOTSTRAP_INVITE` environment variable still creates the first Admin:
 
 ```bash
-python -c 'import secrets; print(secrets.token_urlsafe(24))'
 AGRI_BOOTSTRAP_INVITE='paste-the-generated-code-here' \
 AGRI_INGEST_TOKEN='replace-with-a-long-random-secret' \
 AGRI_PLANTING=2026-08-10 python apps/api/run.py
@@ -159,7 +169,6 @@ Two processes. The API runs on a server (or a laptop while developing):
 
 ```bash
 pip install -r apps/api/requirements.txt
-AGRI_BOOTSTRAP_INVITE='paste-a-generated-one-time-code-here' \
 AGRI_INGEST_TOKEN='replace-with-a-long-random-secret' \
 AGRI_PLANTING=2026-08-10 python apps/api/run.py     # http://<server>:8000
 # For an HTTPS deployment also set AGRI_COOKIE_SECURE=1.
@@ -211,7 +220,6 @@ For the systemd services, put the secrets in drop-ins so they stay out of git:
 ```ini
 # server, /etc/systemd/system/agri-atlas-2.service
 [Service]
-Environment="AGRI_BOOTSTRAP_INVITE=replace-with-a-one-time-random-code"
 Environment="AGRI_INGEST_TOKEN=replace-with-a-long-random-secret"
 Environment="AGRI_COOKIE_SECURE=1"
 

@@ -71,6 +71,14 @@ def settings(tmp_path: Path) -> Settings:
         control_token="test-token",
         ingest_token="test-ingest",
         bootstrap_invite="test-bootstrap-invite-code-9c2a",
+        # Pin browser-facing settings: a developer .env at the repo root is
+        # loaded by config.py and must not change what the tests assert.
+        cors_origins=("http://localhost:3000", "http://127.0.0.1:3000"),
+        session_cookie_secure=False,
+        cookie_samesite="lax",
+        dashboard_url="",
+        ws_enabled=False,
+        smtp_host="",
         start_workers=False,
     )
 
