@@ -123,7 +123,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {initialsFor(accountName)}
             </span>
             <span className="side-account-copy">
-              Signed in as <b style={{ color: "var(--on-deep)" }}>{accountName}</b>
+              <b style={{ color: "var(--on-deep)" }}>{accountName}</b>
               <small>{user?.role ?? "Farm member"}</small>
             </span>
           </div>
