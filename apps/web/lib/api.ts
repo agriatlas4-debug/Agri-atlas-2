@@ -26,6 +26,13 @@ const rawBase = process.env.NEXT_PUBLIC_API_BASE ?? "";
 export const API_BASE = rawBase.replace(/\/+$/, "");
 export const apiUrl = (path: string) => `${API_BASE}${path}`;
 
+export const wsUrl = (path: string) => {
+  const base = API_BASE || (typeof window !== "undefined" ? window.location.origin : "http://localhost");
+  const url = new URL(path, base);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.toString();
+};
+
 let csrfToken: string | null = null;
 
 export function setCsrfToken(token: string | null) {

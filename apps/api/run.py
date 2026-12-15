@@ -2,10 +2,11 @@
 
     python apps/api/run.py
 
-Serves the API (and the exported dashboard, when apps/api/static_build exists)
-with waitress. Env vars match the previous Pi server: AGRI_PORT, AGRI_PLANTING,
-AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS, AGRI_CONTROL_TOKEN,
-AGRI_DATABASE_URL.
+Serves the API (and the exported dashboard, when apps/api/static_build exists).
+Uses Werkzeug's threaded server when WebSocket support is available (flask-sock),
+otherwise waitress. Env vars match the previous Pi server: AGRI_PORT,
+AGRI_PLANTING, AGRI_SEASON, AGRI_LOG_SECONDS, AGRI_STREAM_SECONDS,
+AGRI_CONTROL_TOKEN, AGRI_DATABASE_URL.
 """
 from __future__ import annotations
 
@@ -28,6 +29,15 @@ def main() -> None:
     if where.get("fallback_reason"):
         print(f"[db] AGRI_DATABASE_URL is set but unusable ({where['fallback_reason']})")
         print(f"[db] falling back to SQLite at {where['path']} - data is local to this machine")
+
+    # waitress is a plain WSGI server and cannot upgrade WebSocket connections.
+    # When /api/ws is enabled (flask-sock + simple-websocket), serve with
+    # Werkzeug's threaded server so WS works; otherwise keep waitress.
+    if app.extensions.get("agri_ws"):
+        print("[ws] WebSocket live feed enabled at /api/ws (serving with threaded Werkzeug)")
+        app.run(host="0.0.0.0", port=port, threaded=True)
+        return
+
     try:
         from waitress import serve
     except ImportError:

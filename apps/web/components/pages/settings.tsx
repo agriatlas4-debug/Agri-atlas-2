@@ -10,8 +10,10 @@ import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { FarmSettings } from "@agri/contracts";
-import { Clock, Database, Link2, Palette, Ruler, Sprout, UserRound } from "lucide-react";
+import { Clock, Database, Link2, Palette, Pencil, Ruler, Sprout, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { clearDeviceToken, fetchDeviceTokenStatus, rotateDeviceToken, type DeviceTokenStatus } from "@/lib/api";
@@ -38,6 +40,9 @@ export function SettingsPage() {
   const [deviceToken, setDeviceToken] = useState<DeviceTokenStatus | null>(null);
   const [newToken, setNewToken] = useState("");
   const [tokenBusy, setTokenBusy] = useState(false);
+  const [farmSheetOpen, setFarmSheetOpen] = useState(false);
+  const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
+  const [tokenModalOpen, setTokenModalOpen] = useState(false);
 
   useEffect(() => {
     setForm({
@@ -76,7 +81,33 @@ export function SettingsPage() {
           <CardTitle>
             <Icon name="gear" size={18} /> Farm and crop
           </CardTitle>
+          <CardActions>
+            <Button variant="primary" size="sm" type="button" onClick={() => setFarmSheetOpen(true)}>
+              <Pencil size={14} aria-hidden="true" /> Edit
+            </Button>
+          </CardActions>
         </CardHeader>
+        <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-foreground/60">Farm or block</dt>
+          <dd className="font-medium">{form.farm || "—"}</dd>
+          <dt className="text-foreground/60">Manager</dt>
+          <dd className="font-medium">{form.manager || "—"}</dd>
+          <dt className="text-foreground/60">Planting date</dt>
+          <dd className="font-medium">{form.planting || "—"}</dd>
+          <dt className="text-foreground/60">Root zone depth</dt>
+          <dd className="font-medium">{form.rootDepth} cm</dd>
+          <dt className="text-foreground/60">Theme</dt>
+          <dd className="font-medium capitalize">{form.theme}</dd>
+        </dl>
+      </Card>
+
+      <Sheet open={farmSheetOpen} onOpenChange={setFarmSheetOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Farm and crop</SheetTitle>
+            <SheetDescription>Farm identity and the crop clock. Changes save as you edit.</SheetDescription>
+          </SheetHeader>
+          <SheetBody>
         <form id="setForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Farm or block name{" "}
@@ -153,7 +184,14 @@ export function SettingsPage() {
             </Select>
           </label>
         </form>
-      </Card>
+          </SheetBody>
+          <SheetFooter>
+            <Button variant="primary" type="button" onClick={() => setFarmSheetOpen(false)}>
+              Done
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       <Card>
         <CardHeader>
@@ -163,8 +201,28 @@ export function SettingsPage() {
           <CardActions className="small">
             <span className={`dot ${source.ok ? "" : "crit"}`} />
             {source.msg}
+            <Button variant="primary" size="sm" type="button" onClick={() => setSourceSheetOpen(true)}>
+              <Pencil size={14} aria-hidden="true" /> Edit
+            </Button>
           </CardActions>
         </CardHeader>
+        <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-foreground/60">Source</dt>
+          <dd className="font-medium">API ingest (Pi → server → dashboard)</dd>
+          <dt className="text-foreground/60">Live feed</dt>
+          <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "—"}</dd>
+          <dt className="text-foreground/60">Fallback refresh</dt>
+          <dd className="font-medium">{interval} s</dd>
+        </dl>
+      </Card>
+
+      <Sheet open={sourceSheetOpen} onOpenChange={setSourceSheetOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Data source</SheetTitle>
+            <SheetDescription>How this dashboard receives readings from the Pi. Changes save as you edit.</SheetDescription>
+          </SheetHeader>
+          <SheetBody>
         <form id="srcForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Source{" "}
@@ -178,8 +236,8 @@ export function SettingsPage() {
             </Select>
           </label>
           <label className="f" style={{ gridColumn: "span 1" }}>
-            Endpoint URL{" "}
-            <Input name="url" icon={Link2} placeholder="Your server stream URL" readOnly value={origin ? origin + "/api/stream" : ""} />
+            Live feed URL{" "}
+            <Input name="url" icon={Link2} placeholder="Your server live feed URL" readOnly value={origin ? origin + "/api/ws" : ""} />
           </label>
           <label className="f">
             Fallback refresh every (seconds){" "}
@@ -201,8 +259,9 @@ export function SettingsPage() {
         </form>
         <p className="small muted">
           The Pi posts every reading to the server (<code>POST /api/ingest</code>) and the dashboard reads it back
-          over a live stream (<code>/api/stream</code>) or a plain GET. Missing keys show as no data. Run the API
-          on a server the Pi can reach and the dashboard anywhere: the browser only ever talks to the API.
+          over a WebSocket (<code>/api/ws</code>), with SSE (<code>/api/stream</code>) and plain GET as fallbacks.
+          Missing keys show as no data. Run the API on a server the Pi can reach and the dashboard anywhere: the
+          browser only ever talks to the API.
         </p>
         <p className="small muted" style={{ marginTop: 0 }}>
           Manual controls use your signed-in account (Viewers are read-only). The Pi device connection token is managed
@@ -210,7 +269,14 @@ export function SettingsPage() {
         </p>
 
         <div className="code">{readingsSample()}</div>
-      </Card>
+          </SheetBody>
+          <SheetFooter>
+            <Button variant="primary" type="button" onClick={() => setSourceSheetOpen(false)}>
+              Done
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {isAdmin ? (
         <Card>
@@ -231,20 +297,6 @@ export function SettingsPage() {
               <strong>Not configured</strong>
             )}
           </div>
-          {newToken ? (
-            <div style={{ marginBottom: 12 }}>
-              <p className="small" style={{ margin: "0 0 6px" }}><strong>New device token (shown once):</strong></p>
-              <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere" }}>{newToken}</div>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                onClick={() => { void navigator.clipboard?.writeText(newToken); toast("Token copied"); }}
-              >
-                Copy token
-              </Button>
-            </div>
-          ) : null}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Button
               variant="primary"
@@ -256,6 +308,7 @@ export function SettingsPage() {
                 try {
                   const res = await rotateDeviceToken();
                   setNewToken(res.token ?? "");
+                  setTokenModalOpen(true);
                   setDeviceToken({ ok: true, configured: true, source: "database" });
                   toast("Device token rotated");
                 } catch (error) {
@@ -298,6 +351,34 @@ export function SettingsPage() {
           </div>
         </Card>
       ) : null}
+
+      <Dialog open={tokenModalOpen} onOpenChange={setTokenModalOpen}>
+        <DialogContent>
+          <DialogTitle>New device token</DialogTitle>
+          <DialogDescription>
+            Shown once — copy it now and update the Pi in <code>/etc/agri-atlas/agent.env</code>. The old token
+            stops working immediately.
+          </DialogDescription>
+          <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12 }}>
+            {newToken}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(newToken);
+                toast("Token copied");
+              }}
+            >
+              Copy token
+            </Button>
+            <Button variant="primary" type="button" onClick={() => setTokenModalOpen(false)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Card>
         <CardHeader>

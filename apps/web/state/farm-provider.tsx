@@ -4,9 +4,10 @@
    Farm provider — one place that owns live readings, the crop clock, the
    server-backed farm records and every mutation the dashboard can perform.
 
-   Live data arrives over SSE (`GET /api/stream`) with HTTP polling as the
-   fallback. Both are fed by the API, which receives frames from the Pi on
-   `POST /api/ingest` - the browser never talks to the Pi directly.
+   Live data arrives over WebSocket (`/api/ws`), falling back to SSE
+   (`GET /api/stream`) and then HTTP polling. All of them are fed by the API,
+   which receives frames from the Pi on `POST /api/ingest` - the browser never
+   talks to the Pi directly.
    ========================================================================== */
 
 import {
@@ -300,35 +301,88 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   /* -------------------------------------------------------------- live feed */
 
   useEffect(() => {
-    let source: EventSource;
-    try {
-      source = new EventSource(api.apiUrl(API.stream), { withCredentials: true });
-    } catch {
-      setSource({ ok: false, msg: "Live feed unavailable (bad endpoint URL)" });
-      return;
-    }
+    let ws: WebSocket | null = null;
+    let es: EventSource | null = null;
+    let reconnectTimer: number | undefined;
+    let stopped = false;
+    let wsFailures = 0;
+    const MAX_WS_FAILURES = 3;
 
-    const onFrame = (event: MessageEvent<string>) => {
+    const handleFrame = (data: string) => {
       try {
-        const frame = JSON.parse(event.data) as LiveFrame;
+        const frame = JSON.parse(data) as LiveFrame;
         if (frame?.type === "readings") ingest(frame);
       } catch {
         /* ignore malformed frames */
       }
     };
 
-    source.addEventListener("readings", onFrame as EventListener);
-    source.onopen = () => {
-      setConnected(true);
-    };
-    source.onerror = () => {
-      setConnected(false);
-      setSource({ ok: false, msg: "Live feed disconnected — retrying (HTTP fallback active)" });
+    const startSse = () => {
+      if (stopped || es) return;
+      try {
+        es = new EventSource(api.apiUrl(API.stream), { withCredentials: true });
+      } catch {
+        setSource({ ok: false, msg: "Live feed unavailable (bad endpoint URL)" });
+        return;
+      }
+      es.addEventListener("readings", ((event: MessageEvent<string>) => handleFrame(event.data)) as EventListener);
+      es.onopen = () => {
+        setConnected(true);
+      };
+      es.onerror = () => {
+        setConnected(false);
+        setSource({ ok: false, msg: "Live feed disconnected — retrying (HTTP fallback active)" });
+      };
     };
 
+    const connectWs = () => {
+      if (stopped) return;
+      let url: string;
+      try {
+        url = api.wsUrl(API.ws);
+      } catch {
+        startSse();
+        return;
+      }
+
+      const socket = new WebSocket(url);
+      ws = socket;
+
+      socket.onopen = () => {
+        wsFailures = 0;
+        setConnected(true);
+      };
+      socket.onmessage = (event) => {
+        if (typeof event.data === "string") handleFrame(event.data);
+      };
+      socket.onerror = () => {
+        // onclose will follow and handle reconnect/fallback.
+      };
+      socket.onclose = () => {
+        if (ws === socket) ws = null;
+        if (stopped) return;
+        setConnected(false);
+        wsFailures += 1;
+        if (wsFailures >= MAX_WS_FAILURES) {
+          setSource({ ok: false, msg: "WebSocket unavailable — falling back to live stream" });
+          startSse();
+          return;
+        }
+        setSource({ ok: false, msg: "Live feed disconnected — reconnecting" });
+        reconnectTimer = window.setTimeout(connectWs, 2000);
+      };
+    };
+
+    connectWs();
+
     return () => {
-      source.removeEventListener("readings", onFrame as EventListener);
-      source.close();
+      stopped = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
+      }
+      if (es) es.close();
     };
   }, [ingest]);
 

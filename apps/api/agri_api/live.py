@@ -1,9 +1,9 @@
-"""Server-sent events hub.
+"""Live feed hub for SSE and WebSocket subscribers.
 
-The dashboard subscribes to `GET /api/stream`; a single broadcaster thread
-re-sends the newest ingested frame to every subscriber. It never samples: the
-Pi posts frames on `POST /api/ingest`, and the hub only keeps clients warm while
-at least one of them is connected.
+The dashboard subscribes to `GET /api/stream` (SSE) or `/api/ws` (WebSocket);
+a single broadcaster thread re-sends the newest ingested frame to every
+subscriber. It never samples: the Pi posts frames on `POST /api/ingest`, and the
+hub only keeps clients warm while at least one of them is connected.
 """
 from __future__ import annotations
 

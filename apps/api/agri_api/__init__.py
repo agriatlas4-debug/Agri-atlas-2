@@ -66,6 +66,21 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
 
     register_blueprints(app)
     register_static(app)
+
+    # WebSocket live feed (/api/ws). Same frames as SSE, preferred by the dashboard.
+    try:
+        from flask_sock import Sock
+
+        from .api.readings import register_ws
+
+        sock = Sock()
+        sock.init_app(app)
+        register_ws(sock)
+        app.extensions["agri_ws"] = True
+    except Exception as exc:  # pragma: no cover - optional dep / server support
+        logging.getLogger(__name__).warning("WebSocket disabled: %s", exc)
+        app.extensions["agri_ws"] = False
+
     register_auth_guards(app)
 
     @app.after_request

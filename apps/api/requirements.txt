@@ -3,6 +3,8 @@
 # models/forecast/forecast_bundle.joblib.
 flask>=3.1
 waitress>=3.0
+flask-sock>=0.7
+simple-websocket>=1.0
 # PostgreSQL driver. The API falls back to the bundled SQLite file when
 # AGRI_DATABASE_URL is empty, so this is only used when a server is configured.
 psycopg[binary]>=3.2

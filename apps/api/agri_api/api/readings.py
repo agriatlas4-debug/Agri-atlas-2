@@ -1,4 +1,4 @@
-"""Readings, live stream and history."""
+"""Readings, live feed (SSE/WebSocket) and history."""
 from __future__ import annotations
 
 import datetime as dt
@@ -61,3 +61,32 @@ def history() -> Any:
     since = (dt.datetime.now() - dt.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
     rows = get_store().readings_since(settings.season, since)
     return jsonify({"ok": True, "hours": hours, "since": since, "rows": rows})
+
+
+def register_ws(sock: Any) -> None:
+    """WebSocket: push the same `readings` frames as the SSE stream.
+
+    One thread per connection (simple-websocket). Frames come from the same hub
+    queue as SSE, so both transports carry identical data.
+    """
+
+    @sock.route("/api/ws")
+    def readings_ws(ws: Any) -> None:
+        hub = current_app.extensions["agri_hub"]
+        channel = hub.subscribe()
+        try:
+            while True:
+                try:
+                    frame = channel.get(timeout=15)
+                except queue.Empty:
+                    try:
+                        ws.send('{"type":"ping"}')
+                    except Exception:
+                        break
+                    continue
+                try:
+                    ws.send(json.dumps(frame, ensure_ascii=False, separators=(",", ":")))
+                except Exception:
+                    break
+        finally:
+            hub.unsubscribe(channel)

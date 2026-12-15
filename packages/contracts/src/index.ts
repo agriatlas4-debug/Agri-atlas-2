@@ -88,7 +88,7 @@ export type Readings = Partial<Record<SensorChannel, number | null>> & {
   _meta?: ReadingsMeta;
 };
 
-/** One frame pushed by `GET /api/stream` (SSE, event: readings). */
+/** One live frame pushed by `GET /api/stream` (SSE) or `/api/ws` (WebSocket). */
 export interface LiveFrame {
   type: "readings";
   ts: string;
@@ -295,6 +295,7 @@ export interface HistoryResponse {
 export const API = {
   readings: "/api/readings",
   stream: "/api/stream",
+  ws: "/api/ws",
   history: "/api/history",
   actuators: "/api/actuators",
   forecast: "/api/forecast",
