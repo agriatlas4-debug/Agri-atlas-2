@@ -222,13 +222,17 @@ function normalizeAlerts(value: unknown): AlertEvent[] {
     const record = asRecord(item);
     const id = positiveId(record?.id);
     if (!record || id === null) continue;
+    const title = boundedText(record.title, 160, "Alert");
+    const key = boundedText(record.key, 80);
+    // Low-stock (inventory) alerts are not shown on the farming dashboard.
+    if (key.startsWith("stock") || (title.startsWith("Stock of ") && title.endsWith(" is low"))) continue;
     out.push({
       id,
       t: finiteNumber(record.t, 0) ?? 0,
       level: (ALERT_LEVELS as readonly string[]).includes(String(record.level)) ? (String(record.level) as Level) : "info",
-      title: boundedText(record.title, 160, "Alert"),
+      title,
       detail: boundedText(record.detail, 400),
-      key: boundedText(record.key, 80),
+      key,
       ack: record.ack === true || record.ack === 1,
     });
   }
@@ -764,24 +768,6 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(loadPlantHealth, 60000);
     return () => clearInterval(timer);
   }, [loadPlantHealth]);
-
-  /* ------------------------------------------------------------ stock alerts */
-
-  useEffect(() => {
-    for (const item of stock) {
-      const key = "stock" + item.id;
-      const low = item.qty < item.min;
-      if (low && !lastLevelsRef.current[key]) {
-        void pushAlert(
-          "warn",
-          "Stock of " + item.name + " is low",
-          "Current quantity: " + item.qty + " " + item.unit + " (minimum " + item.min + " " + item.unit + ").",
-          key,
-        );
-      }
-      lastLevelsRef.current[key] = low;
-    }
-  }, [stock, pushAlert]);
 
   /* --------------------------------------------------------------- mutations */
 

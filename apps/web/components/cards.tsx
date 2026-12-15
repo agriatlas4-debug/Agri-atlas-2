@@ -220,7 +220,7 @@ export function CycleCard() {
                 {harvest.toLocaleDateString([], { day: "numeric", month: "short" })}
               </>
             ) : (
-              <>Set the planting date in Settings</>
+              <>Planting date not set</>
             )}
           </div>
         </div>

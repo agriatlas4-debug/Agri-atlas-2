@@ -20,10 +20,11 @@ const PUBLIC_PATHS = new Set(["/", "/landing"]);
 const DASHBOARD_HOME = "/overview";
 
 /**
- * Routes that still build but are not part of the product any more. No nav
- * entry points at them; visiting one lands on the overview instead.
+ * Routes that still build but are not part of the current farming stage
+ * (inventory/stock, team management, farm settings). No nav entry points at
+ * them; visiting one lands on the overview instead.
  */
-const HIDDEN_PATHS = new Set(["/stock"]);
+const HIDDEN_PATHS = new Set(["/stock", "/users", "/settings"]);
 
 /** Automatic retries after a failed session check, and the wait between them. */
 const AUTO_RETRIES = 3;
@@ -126,7 +127,7 @@ function RouteContent({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready || authRoute || !user) return;
-    if (HIDDEN_PATHS.has(path) || (path === "/users" && user.role !== "Admin")) router.replace(DASHBOARD_HOME);
+    if (HIDDEN_PATHS.has(path)) router.replace(DASHBOARD_HOME);
   }, [authRoute, path, ready, router, user]);
 
   // A fresh failure restarts the retry budget.

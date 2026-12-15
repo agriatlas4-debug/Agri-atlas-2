@@ -47,7 +47,7 @@ export function MonitoringPage() {
           return (
             <TR>
               <TD>
-                <b>Root zone depth</b> <span className="tiny muted">(set in Settings)</span>
+                <b>Root zone depth</b>
               </TD>
               <TD className="num">{depth} cm</TD>
               <TD>15–30 cm</TD>
