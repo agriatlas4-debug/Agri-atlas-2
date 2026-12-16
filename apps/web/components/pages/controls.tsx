@@ -8,11 +8,14 @@ import type { ActuatorKey, ActuatorMode } from "@agri/contracts";
 import {
   ArrowDownToLine,
   Beaker,
+  ChevronDown,
   CloudDrizzle,
   Droplet,
   Droplets,
   Fan,
   FlaskConical,
+  Info,
+  ListChecks,
   ShieldCheck,
   SunMedium,
   Thermometer,
@@ -24,7 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { ACTUATORS, ON_WORD } from "@/lib/config";
+import { ACTUATORS, ON_WORD, STAGES } from "@/lib/config";
 import { Icon } from "@/lib/icons";
 import { toast } from "@/lib/toast";
 import { stageNow } from "@/lib/time";
@@ -55,6 +58,91 @@ const ACTUATOR_BY_KEY = Object.fromEntries(ACTUATORS.map((actuator) => [actuator
   (typeof ACTUATORS)[number]
 >;
 
+const ALL_STAGES = STAGES.map((stage) => stage.id);
+
+interface RuleDef {
+  id: string;
+  condition: string;
+  action: string;
+  keys: ActuatorKey[];
+  stages: number[];
+  alert?: string;
+}
+
+const RULES: RuleDef[] = [
+  {
+    id: "R1",
+    condition: "RH > 85%",
+    action: "Exhaust fans on, dehumidifier on",
+    keys: ["fans", "dehum"],
+    stages: ALL_STAGES,
+    alert: "late-blight alert",
+  },
+  {
+    id: "R2",
+    condition: "Stage 3 AND air temp > 22 °C",
+    action: "Shade netting deployed, misting pulse",
+    keys: ["shade", "mist"],
+    stages: [3],
+    alert: "tuber-set alert",
+  },
+  {
+    id: "R3",
+    condition: "Stage 4 AND RH > 65%",
+    action: "Exhaust fans on to harden skins",
+    keys: ["fans"],
+    stages: [4],
+  },
+  {
+    id: "R4",
+    condition: "Stage 3 AND soil temp (4 cm) > 21 °C",
+    action: "Root-zone drip cooling on, shade deployed",
+    keys: ["rootcool", "shade"],
+    stages: [3],
+  },
+  {
+    id: "R5",
+    condition: "Soil O₂ < 8%",
+    action: "Irrigation halted, drainage engaged",
+    keys: ["irrig", "drain"],
+    stages: ALL_STAGES,
+  },
+  {
+    id: "R6",
+    condition: "pH < 5.0",
+    action: "Alkaliniser injected (fertigation manifold)",
+    keys: ["alkali"],
+    stages: ALL_STAGES,
+  },
+  {
+    id: "R7",
+    condition: "pH > 6.8",
+    action: "Acidifier injected (fertigation manifold)",
+    keys: ["acid"],
+    stages: ALL_STAGES,
+  },
+  {
+    id: "IRR",
+    condition: "Moisture < stage optimum AND soil O₂ ≥ 8%",
+    action: "Irrigation on",
+    keys: ["irrig"],
+    stages: ALL_STAGES,
+  },
+];
+
+function ruleScope(rule: RuleDef): string {
+  return rule.stages.length === ALL_STAGES.length ? "All stages" : rule.stages.map((id) => `Stage ${id}`).join(" / ");
+}
+
+function chipClass(active: boolean): string {
+  return cn(
+    "inline-flex cursor-pointer appearance-none items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
+    active
+      ? "border-leaf bg-leaf text-on-leaf"
+      : "border-line bg-card text-ink-2 hover:border-leaf hover:text-ink",
+  );
+}
+
 function detailText(why: string[], busy: boolean): string {
   if (busy) return "Saving…";
   const reason = why.join(", ");
@@ -65,7 +153,10 @@ export function ControlsPage() {
   const { actions, hits, settings, setOverride } = useFarm();
   const { user } = useAuth();
   const [pending, setPending] = useState<Partial<Record<ActuatorKey, boolean>>>({});
-  const stage = stageNow(settings.planting).id;
+  const [stageFilter, setStageFilter] = useState<number | "all">("all");
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
+  const currentStage = stageNow(settings.planting);
+  const stage = currentStage.id;
   const readOnly = user?.role === "Viewer";
 
   const change = async (key: ActuatorKey, mode: ActuatorMode) => {
@@ -93,6 +184,15 @@ export function ControlsPage() {
   const summary = readOnly
     ? "Read-only account"
     : `${runningCount} running · ${manualCount ? `${manualCount} manual` : "all automatic"}`;
+  const visibleRules =
+    stageFilter === "all" ? RULES : RULES.filter((rule) => rule.stages.includes(stageFilter));
+  const selectedRule = RULES.find((rule) => rule.id === selectedRuleId) ?? null;
+  const firingIds = new Set(hits.map((hit) => hit.id));
+
+  const pickStage = (next: number | "all") => {
+    setStageFilter(next);
+    setSelectedRuleId(null);
+  };
 
   return (
     <>
@@ -130,6 +230,7 @@ export function ControlsPage() {
                     const busy = Boolean(pending[key]);
                     const IconGlyph = ACTUATOR_ICONS[key];
                     const detail = detailText(state.why, busy);
+                    const linked = selectedRule?.keys.includes(key) ?? false;
                     const statusId = `actuator-status-${key}`;
 
                     return (
@@ -138,6 +239,7 @@ export function ControlsPage() {
                         className={cn(
                           "flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors",
                           state.on && "bg-sprout",
+                          linked && "ring-1 ring-leaf/50 ring-inset",
                         )}
                       >
                         <span
@@ -160,6 +262,15 @@ export function ControlsPage() {
                                 className="px-2 py-0.5 text-[10.5px] tracking-wide uppercase"
                               >
                                 Manual
+                              </Badge>
+                            ) : null}
+                            {linked && selectedRule ? (
+                              <Badge
+                                tone="info"
+                                title={`Driven by ${selectedRule.id}`}
+                                className="px-1.5 py-0.5 text-[10px] tracking-wide"
+                              >
+                                {selectedRule.id}
                               </Badge>
                             ) : null}
                           </div>
@@ -264,23 +375,168 @@ export function ControlsPage() {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Rule set</CardTitle>
-          <CardActions className="tiny muted">
-            From SPEC-KINIGI-AIR-002 §2 and the soil override actions
+          <CardTitle>
+            <ListChecks size={18} strokeWidth={1.8} aria-hidden="true" /> Rule set
+          </CardTitle>
+          <CardActions>
+            {selectedRule ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRuleId(null)}>
+                Clear selection
+              </Button>
+            ) : (
+              <span className="tiny muted">
+                {visibleRules.length} of {RULES.length} rules
+              </span>
+            )}
           </CardActions>
         </CardHeader>
-        <div className="code">
-          {`STAGE  = day 1–21 Sprouting | 22–50 Vegetative | 51–70 Tuber initiation | 71–115 Tuber bulking
-R1  RH > 85%                                  → exhaust fans ON, dehumidifier ON, alert late blight
-R2  stage 3 AND air temp > 22 °C              → shade netting DEPLOY, misting PULSE, alert tuber set
-R3  stage 4 AND RH > 65%                      → exhaust fans ON (harden skins)
-R4  stage 3 AND soil temp (4 cm) > 21 °C      → root-zone drip cooling ON, shade DEPLOY
-R5  soil O₂ < 8%                              → irrigation HALT, drainage ENGAGE
-R6  pH < 5.0                                  → alkaliniser INJECT (fertigation manifold)
-R7  pH > 6.8                                  → acidifier INJECT (fertigation manifold)
-IRR moisture < stage optimum AND soil O₂ ≥ 8% → irrigation ON
-Rules are evaluated independently, so several can fire at once.`}
+        <p className="-mt-1 mb-3 text-xs leading-relaxed text-ink-3">
+          Select a rule to see which actuators it drives, and filter by stage to narrow the list.
+        </p>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold tracking-[0.08em] text-ink-3 uppercase">Stage</span>
+          <div role="group" aria-label="Filter rules by crop stage" className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              aria-pressed={stageFilter === "all"}
+              onClick={() => pickStage("all")}
+              className={chipClass(stageFilter === "all")}
+            >
+              All stages
+              <span
+                className={cn(
+                  "text-[10px] font-normal",
+                  stageFilter === "all" ? "text-on-leaf/80" : "text-ink-3",
+                )}
+              >
+                {RULES.length}
+              </span>
+            </button>
+            {STAGES.map((item) => {
+              const active = stageFilter === item.id;
+              const current = stage === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => pickStage(item.id)}
+                  className={chipClass(active)}
+                >
+                  {current ? <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> : null}
+                  {item.name}
+                  <span
+                    className={cn(
+                      "text-[10px] font-normal",
+                      active ? "text-on-leaf/80" : "text-ink-3",
+                    )}
+                  >
+                    {item.from}–{item.to}
+                  </span>
+                  {current ? <span className="sr-only"> (current stage)</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          {stage ? (
+            <span className="ml-auto text-[11px] font-semibold text-ink-3">
+              Now: <span className="text-leaf">{currentStage.name}</span>
+            </span>
+          ) : null}
         </div>
+        <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-md border border-line p-0 font-sans">
+          {visibleRules.map((rule) => {
+            const open = selectedRuleId === rule.id;
+            const firing = firingIds.has(rule.id);
+            return (
+              <li key={rule.id} className={cn(open && "bg-sprout")}>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={`rule-detail-${rule.id}`}
+                  onClick={() => setSelectedRuleId(open ? null : rule.id)}
+                  className="flex w-full cursor-pointer appearance-none items-start gap-3 border-0 bg-transparent px-3 py-2.5 text-left transition-colors hover:bg-sprout focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf-2"
+                >
+                  <span
+                    className={cn(
+                      "mt-px inline-flex h-6 min-w-10 shrink-0 items-center justify-center rounded-sm border px-1.5 text-[11px] font-bold tracking-[0.04em]",
+                      firing ? "border-warn bg-warn-bg text-warn" : "border-line bg-card text-ink-2",
+                    )}
+                  >
+                    {rule.id}
+                  </span>
+                  <span className="min-w-0 grow">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="num text-sm leading-snug font-semibold text-ink">
+                        {rule.condition}
+                      </span>
+                      {firing ? (
+                        <Badge
+                          tone="warn"
+                          className="gap-1 px-2 py-0.5 text-[10px] tracking-wide uppercase"
+                        >
+                          <span className="size-1.5 rounded-full bg-warn" aria-hidden="true" />
+                          Firing now
+                        </Badge>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-ink-3">
+                      {rule.action}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 hidden shrink-0 rounded-full border border-line bg-card px-2 py-0.5 text-[10.5px] font-semibold text-ink-3 sm:inline-flex">
+                    {ruleScope(rule)}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-1 shrink-0 text-ink-3 transition-transform duration-150 motion-reduce:transition-none",
+                      open && "rotate-180",
+                    )}
+                  />
+                </button>
+                {open ? (
+                  <div
+                    id={`rule-detail-${rule.id}`}
+                    className="border-t border-line bg-card px-3 py-2.5 sm:pl-[3.25rem]"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-0.5 text-[10.5px] font-bold tracking-[0.08em] text-ink-3 uppercase">
+                        Drives
+                      </span>
+                      {rule.keys.map((key) => {
+                        const Glyph = ACTUATOR_ICONS[key];
+                        return (
+                          <span
+                            key={key}
+                            className="inline-flex items-center gap-1 rounded-full border border-line bg-bg px-2 py-0.5 text-[11.5px] font-semibold text-ink-2"
+                          >
+                            <Glyph size={12} strokeWidth={2} aria-hidden="true" />
+                            {ACTUATOR_BY_KEY[key].label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-3">
+                      Highlighted in the actuator list above.
+                      {rule.alert ? ` Also raises the ${rule.alert}.` : ""}
+                      <span className="sm:hidden"> Applies to: {ruleScope(rule)}.</span>
+                    </p>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-3 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-3">
+          <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            Rules are evaluated independently, so several can fire at once. From SPEC-KINIGI-AIR-002 §2
+            and the soil override actions.
+          </span>
+        </p>
       </Card>
     </>
   );
