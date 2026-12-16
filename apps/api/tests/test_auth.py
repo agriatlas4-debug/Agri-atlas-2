@@ -158,12 +158,12 @@ def test_dashboard_api_and_pages_require_a_session(anon_client, settings):
     assert landing.status_code != 302
     protected = anon_client.get("/overview")
     assert protected.status_code == 302
-    assert protected.headers["Location"] == "/sign-in/"
+    assert protected.headers["Location"] == "/auth/sign-in/"
 
-    signin_page = settings.static_dir / "sign-in"
+    signin_page = settings.static_dir / "auth" / "sign-in"
     signin_page.mkdir(parents=True)
     (signin_page / "index.html").write_text("<h1>Sign in</h1>", encoding="utf-8")
-    public = anon_client.get("/sign-in/")
+    public = anon_client.get("/auth/sign-in/")
     assert public.status_code == 200
     assert b"Sign in" in public.data
 
@@ -304,7 +304,7 @@ def _registered_client(application):
 
 
 def _reset_token(body: str) -> str:
-    match = re.search(r"/reset-password/\?token=([A-Za-z0-9_\-]+)", body)
+    match = re.search(r"/auth/reset-password/\?token=([A-Za-z0-9_\-]+)", body)
     assert match, body
     return match.group(1)
 
@@ -394,7 +394,7 @@ def test_reset_endpoints_require_allowed_origin_and_new_pages_are_public(app, se
     blocked_reset = bare.post("/api/auth/reset-password", json={"token": "x", "password": "y" * 20})
     assert blocked_reset.status_code == 403
 
-    for page in ("forgot-password", "reset-password"):
+    for page in ("auth/forgot-password", "auth/reset-password"):
         folder = settings.static_dir / page
         folder.mkdir(parents=True)
         (folder / "index.html").write_text(f"<h1>{page}</h1>", encoding="utf-8")
@@ -406,17 +406,17 @@ def test_reset_endpoints_require_allowed_origin_and_new_pages_are_public(app, se
     signed_in = app.test_client()
     signed_in.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
     assert signed_in.post("/api/auth/register", json=_registration_payload()).status_code == 201
-    redirected = signed_in.get("/forgot-password/")
+    redirected = signed_in.get("/auth/forgot-password/")
     assert redirected.status_code == 302
     assert redirected.headers["Location"] == "/overview"
 
 
 def test_landing_page_is_public_for_anonymous_visitors(anon_client):
-    """The index page hosts the landing page: no session, no sign-in redirect."""
+    """The index page hosts the landing page: no session, no auth sign-in redirect."""
     for path in ("/", "/landing/"):
         response = anon_client.get(path)
         assert response.status_code != 302, path
-        assert "/sign-in" not in response.headers.get("Location", ""), path
+        assert "/auth/sign-in" not in response.headers.get("Location", ""), path
 
     # Legacy links redirect to the clean URL before any session is needed; the
     # guarded page is what the visitor lands on next.
@@ -427,7 +427,7 @@ def test_landing_page_is_public_for_anonymous_visitors(anon_client):
     # Exported pages are still behind the session, however they are addressed.
     direct = anon_client.get("/monitoring/index.html")
     assert direct.status_code == 302
-    assert direct.headers["Location"] == "/sign-in/"
+    assert direct.headers["Location"] == "/auth/sign-in/"
 
 
 def test_auth_rejects_non_string_inputs(anon_client):

@@ -171,7 +171,7 @@ def forgot_password() -> Any:
     created = auth.create_password_reset(identifier)
     if created is not None:
         base = (settings.dashboard_url or request.host_url).rstrip("/")
-        reset_url = f"{base}/reset-password/?token={quote(created['token'])}"
+        reset_url = f"{base}/auth/reset-password/?token={quote(created['token'])}"
         try:
             mail.send_password_reset(settings, created["account"]["email"], reset_url, int(created["ttl_minutes"]))
         except mail.MailError:

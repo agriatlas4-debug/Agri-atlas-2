@@ -17,6 +17,7 @@ import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { fmt, dt } from "@/lib/format";
 import { Icon } from "@/lib/icons";
 import { specFor } from "@/lib/spec";
@@ -65,6 +66,7 @@ export function HealthPage() {
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState("");
   const [result, setResult] = useState<{ level: Level; result: string; text: string } | null>(null);
+  const [checkOpen, setCheckOpen] = useState(false);
 
   const stage = stageNow(settings.planting).id;
 
@@ -141,11 +143,11 @@ export function HealthPage() {
   const runAssess = () => {
     const message = note.trim().length > 500 ? "Notes must be 500 characters or fewer." : "";
     setNoteError(message);
-    if (message) return;
+    if (message) return false;
     const outcome = assess(signs, recover);
     if (!outcome) {
       toast("Tick at least one sign first");
-      return;
+      return false;
     }
     setResult(outcome);
     void addInspection({
@@ -154,6 +156,7 @@ export function HealthPage() {
       signs: signs.map((s) => SIGN_NAMES[s]).join(", "),
       note: note.trim(),
     });
+    return true;
   };
 
   return (
@@ -201,102 +204,120 @@ export function HealthPage() {
             <CardTitle>Field check</CardTitle>
             <CardActions className="tiny muted">Tick what you see on the plants</CardActions>
           </CardHeader>
-          <form
-            id="checkForm"
-            className="grid"
-            onSubmit={(event) => {
-              event.preventDefault();
-              runAssess();
-            }}
-          >
-            <div className="small" style={{ fontWeight: 700, color: "var(--good)" }}>
-              Healthy
-            </div>
-            <Sign
-              id="healthy"
-              title="Upright, firm, green"
-              detail="Leaves open and firm, canopy growing"
-              checked={signs.includes("healthy")}
-              onToggle={() => toggle("healthy")}
-            />
-            <div className="small" style={{ fontWeight: 700, color: "var(--warn)", marginTop: 4 }}>
-              Early signs
-            </div>
-            <Sign
-              id="droop"
-              title="Slight drooping"
-              detail="Still green, but leaves lose firmness and hang slightly, often in the heat of the day"
-              checked={signs.includes("droop")}
-              onToggle={() => toggle("droop")}
-            />
-            <Sign
-              id="curl"
-              title="Leaf curling or rolling"
-              detail="Plant still green, no yellowing; the plant is cutting leaf area to save water"
-              checked={signs.includes("curl")}
-              onToggle={() => toggle("curl")}
-            />
-            <div className="small" style={{ fontWeight: 700, color: "var(--crit)", marginTop: 4 }}>
-              Advanced signs
-            </div>
-            <Sign
-              id="wilt"
-              title="Severe wilting"
-              detail="Leaves and stems hang markedly downward"
-              checked={signs.includes("wilt")}
-              onToggle={() => toggle("wilt")}
-            />
-            <Sign
-              id="scorch"
-              title="Browning or leaf scorch"
-              detail="Brown, dry leaf margins and leaves"
-              checked={signs.includes("scorch")}
-              onToggle={() => toggle("scorch")}
-            />
-            <Sign
-              id="stunt"
-              title="Stunted growth"
-              detail="Reduced leaf expansion, slower overall growth"
-              checked={signs.includes("stunt")}
-              onToggle={() => toggle("stunt")}
-            />
-            <label className="f">
-              Does the plant recover after watering or rain?
-              <Select value={recover} onValueChange={setRecover}>
-                <SelectTrigger aria-label="Does the plant recover after watering or rain?" icon={Droplets}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="untested">Not checked yet</SelectItem>
-                  <SelectItem value="yes">Yes, it firms up</SelectItem>
-                  <SelectItem value="no">No, it stays wilted</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="f">
-              Notes{" "}
-              <Input
-                id="check-note"
-                name="note"
-                icon={StickyNote}
-                placeholder="Row, plant count, anything unusual"
-                value={note}
-                aria-invalid={Boolean(noteError)}
-                aria-describedby={noteError ? "check-note-error" : undefined}
-                onChange={(event) => {
-                  setNote(event.target.value);
-                  setNoteError("");
+          <p className="small muted" style={{ margin: 0 }}>
+            Record what you see on the plants and combine it with the live soil reading.
+          </p>
+          <div className="mt-3">
+            <Button variant="primary" id="openFieldCheck" type="button" onClick={() => setCheckOpen(true)}>
+              <Icon name="check" size={16} /> Open field check
+            </Button>
+          </div>
+        </Card>
+        <Sheet open={checkOpen} onOpenChange={setCheckOpen}>
+          <SheetContent>
+            <SheetHeader>
+              <SheetTitle>Field check</SheetTitle>
+              <SheetDescription>Tick what you see on the plants, then assess against the live soil reading.</SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <form
+                id="checkForm"
+                className="grid"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (runAssess()) setCheckOpen(false);
                 }}
-              />
-              <FieldError id="check-note-error">{noteError}</FieldError>
-            </label>
-            <div>
-              <Button variant="primary" id="assessBtn" type="button" onClick={runAssess}>
+              >
+                <div className="small" style={{ fontWeight: 700, color: "var(--good)" }}>
+                  Healthy
+                </div>
+                <Sign
+                  id="healthy"
+                  title="Upright, firm, green"
+                  detail="Leaves open and firm, canopy growing"
+                  checked={signs.includes("healthy")}
+                  onToggle={() => toggle("healthy")}
+                />
+                <div className="small" style={{ fontWeight: 700, color: "var(--warn)", marginTop: 4 }}>
+                  Early signs
+                </div>
+                <Sign
+                  id="droop"
+                  title="Slight drooping"
+                  detail="Still green, but leaves lose firmness and hang slightly, often in the heat of the day"
+                  checked={signs.includes("droop")}
+                  onToggle={() => toggle("droop")}
+                />
+                <Sign
+                  id="curl"
+                  title="Leaf curling or rolling"
+                  detail="Plant still green, no yellowing; the plant is cutting leaf area to save water"
+                  checked={signs.includes("curl")}
+                  onToggle={() => toggle("curl")}
+                />
+                <div className="small" style={{ fontWeight: 700, color: "var(--crit)", marginTop: 4 }}>
+                  Advanced signs
+                </div>
+                <Sign
+                  id="wilt"
+                  title="Severe wilting"
+                  detail="Leaves and stems hang markedly downward"
+                  checked={signs.includes("wilt")}
+                  onToggle={() => toggle("wilt")}
+                />
+                <Sign
+                  id="scorch"
+                  title="Browning or leaf scorch"
+                  detail="Brown, dry leaf margins and leaves"
+                  checked={signs.includes("scorch")}
+                  onToggle={() => toggle("scorch")}
+                />
+                <Sign
+                  id="stunt"
+                  title="Stunted growth"
+                  detail="Reduced leaf expansion, slower overall growth"
+                  checked={signs.includes("stunt")}
+                  onToggle={() => toggle("stunt")}
+                />
+                <label className="f">
+                  Does the plant recover after watering or rain?
+                  <Select value={recover} onValueChange={setRecover}>
+                    <SelectTrigger aria-label="Does the plant recover after watering or rain?" icon={Droplets}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="untested">Not checked yet</SelectItem>
+                      <SelectItem value="yes">Yes, it firms up</SelectItem>
+                      <SelectItem value="no">No, it stays wilted</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="f">
+                  Notes{" "}
+                  <Input
+                    id="check-note"
+                    name="note"
+                    icon={StickyNote}
+                    placeholder="Row, plant count, anything unusual"
+                    value={note}
+                    aria-invalid={Boolean(noteError)}
+                    aria-describedby={noteError ? "check-note-error" : undefined}
+                    onChange={(event) => {
+                      setNote(event.target.value);
+                      setNoteError("");
+                    }}
+                  />
+                  <FieldError id="check-note-error">{noteError}</FieldError>
+                </label>
+              </form>
+            </SheetBody>
+            <SheetFooter>
+              <Button variant="primary" id="assessBtn" type="submit" form="checkForm">
                 <Icon name="check" size={16} /> Assess plant
               </Button>
-            </div>
-          </form>
-        </Card>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
         <div className="grid content-start">
           <div id="assessOut">
             {result ? (

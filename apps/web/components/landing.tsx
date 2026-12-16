@@ -17,6 +17,7 @@ import {
   Clock,
   Cpu,
   Gauge,
+  LayoutDashboard,
   Leaf,
   ShieldCheck,
   Sprout,
@@ -119,13 +120,16 @@ const STATE_TEXT = { live: "Live now", wiring: "Being restored", roadmap: "Roadm
 const HEADER_LINK =
   "no-underline decoration-lime decoration-2 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf";
 
+const FOOTER_LINK =
+  "text-[15px] font-semibold text-foreground/75 no-underline hover:text-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf";
+
 export function LandingPage() {
   const status = useLiveStatus();
   const last = status?.camera?.last_result ?? null;
   const deviceOnline = status?.device?.online === true;
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div id="top" className="min-h-screen bg-background text-foreground text-[16px] font-medium tracking-[0.01em]">
       {/* ------------------------------------------------------------ header */}
       {/* Same fill as the hero, so the bar and the hero read as one block. */}
       <header className="sticky top-0 z-40 bg-leaf text-on-leaf">
@@ -138,7 +142,7 @@ export function LandingPage() {
             <Link className={HEADER_LINK} href="#roadmap">Roadmap</Link>
           </nav>
           <Link
-            href="/sign-in"
+            href="/auth/sign-in"
             className="inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
           >
             Sign in <ArrowRight size={15} aria-hidden="true" />
@@ -154,7 +158,8 @@ export function LandingPage() {
               <Sprout size={14} aria-hidden="true" /> Kinigi potato greenhouse · Working prototype
             </p>
             <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl">
-              Spot blight before it spreads. Control the greenhouse from anywhere.
+              Spot blight before it spreads.{" "}
+              <span className="text-lime font-extrabold">Control the greenhouse from anywhere.</span>
             </h1>
             <p className="mt-5 max-w-xl text-base/7 opacity-90">
               Agri-Atlas pairs a camera that recognises potato disease on the greenhouse Raspberry Pi
@@ -163,13 +168,13 @@ export function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                href="/sign-in"
+                href="/auth/sign-in"
                 className="inline-flex items-center gap-2 rounded-full bg-lime px-6 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
               >
                 Sign in to the dashboard <ArrowRight size={16} aria-hidden="true" />
               </Link>
               <Link
-                href="/create-account"
+                href="/auth/create-account"
                 className="inline-flex items-center gap-2 rounded-full border border-on-leaf/40 px-6 py-3 font-semibold no-underline hover:bg-on-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf"
               >
                 Create an account
@@ -292,7 +297,7 @@ export function LandingPage() {
           <AccentRule />
           How it works
         </h2>
-        <ol className="mt-8 grid gap-5 md:grid-cols-3">
+        <ol className="mt-8 grid list-none gap-5 p-0 md:grid-cols-3">
           {[
             {
               step: "1",
@@ -311,7 +316,7 @@ export function LandingPage() {
             },
           ].map((s) => (
             <li key={s.step} className="rounded-2xl border border-black/10 p-6">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-lime text-lg font-bold text-forest">
+              <span aria-hidden="true" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-lime text-lg font-bold text-forest">
                 {s.step}
               </span>
               <h3 className="mt-4 text-lg font-bold">{s.title}</h3>
@@ -389,7 +394,7 @@ export function LandingPage() {
       {/* -------------------------------------------------------------- cta */}
       <section className="bg-leaf text-on-leaf">
         <div className="mx-auto max-w-6xl px-5 py-16 text-center">
-          <ShieldCheck size={36} className="mx-auto" aria-hidden="true" />
+          <LayoutDashboard size={36} className="mx-auto" aria-hidden="true" />
           <h2 className="mt-4 text-3xl font-bold">See your greenhouse the way Agri-Atlas does</h2>
           <p className="mx-auto mt-3 max-w-2xl opacity-90">
             Sign in to the live dashboard — readings, camera verdicts, forecasts and controls in one place.
@@ -397,13 +402,13 @@ export function LandingPage() {
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <Link
-              href="/create-account"
+              href="/auth/create-account"
               className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3 font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
             >
               Create an account <ArrowRight size={16} aria-hidden="true" />
             </Link>
             <Link
-              href="/sign-in"
+              href="/auth/sign-in"
               className="inline-flex items-center gap-2 rounded-full border border-on-leaf/40 px-7 py-3 font-semibold no-underline hover:bg-on-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf"
             >
               Sign in
@@ -413,15 +418,54 @@ export function LandingPage() {
       </section>
 
       {/* ----------------------------------------------------------- footer */}
-      <footer className="border-t border-black/10">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-foreground/65">
-          <Brand />
-          <p>Smart greenhouse monitoring for Kinigi potatoes — prototype built on Raspberry Pi edge computing.</p>
-          <nav className="flex gap-5" aria-label="Footer">
-            <Link className="no-underline hover:text-leaf" href="#features">Features</Link>
-            <Link className="no-underline hover:text-leaf" href="#how">How it works</Link>
-            <Link className="no-underline hover:text-leaf" href="/sign-in">Sign in</Link>
-          </nav>
+      <footer className="border-t border-black/10 bg-background">
+        <div className="mx-auto max-w-6xl px-5 py-12">
+          <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,0.55fr))]">
+            <div>
+              <Brand />
+              <p className="mt-4 max-w-sm text-sm/6 text-foreground/75">
+                Smart greenhouse monitoring for Kinigi potatoes.
+              </p>
+              <p className="mt-3 text-sm text-foreground/65">
+                Edge AI on Raspberry Pi · live dashboard
+              </p>
+            </div>
+
+            <nav aria-label="Product" className="text-sm">
+              <p className="font-semibold text-foreground">Product</p>
+              <ul className="mt-4 grid list-none gap-3 p-0">
+                <li><Link className={FOOTER_LINK} href="#features">Features</Link></li>
+                <li><Link className={FOOTER_LINK} href="#how">How it works</Link></li>
+                <li><Link className={FOOTER_LINK} href="#sensors">Sensors</Link></li>
+                <li><Link className={FOOTER_LINK} href="#roadmap">Roadmap</Link></li>
+              </ul>
+            </nav>
+
+            <nav aria-label="Account" className="text-sm">
+              <p className="font-semibold text-foreground">Account</p>
+              <ul className="mt-4 grid list-none gap-3 p-0">
+                <li><Link className={FOOTER_LINK} href="/auth/sign-in">Sign in</Link></li>
+                <li><Link className={FOOTER_LINK} href="/auth/create-account">Create an account</Link></li>
+              </ul>
+            </nav>
+
+            <div className="text-sm">
+              <p className="font-semibold text-foreground">Project</p>
+              <ul className="mt-4 grid list-none gap-3 p-0 text-foreground/75">
+                <li>Kinigi greenhouse prototype</li>
+                <li>Camera + sensors + relay control</li>
+                <li className="flex items-start gap-2">
+                  <ShieldCheck size={15} className="mt-0.5 shrink-0 text-leaf" aria-hidden="true" />
+                  <span>No simulated sensor data</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-black/10 pt-6 text-sm text-foreground/65">
+            <p>© 2026 Agri-Atlas. Kinigi potato greenhouse monitoring.</p>
+            <Link className={FOOTER_LINK} href="#top">Back to top</Link>
+          </div>
         </div>
       </footer>
     </div>

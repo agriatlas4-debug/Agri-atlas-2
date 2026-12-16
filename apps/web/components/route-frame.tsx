@@ -9,7 +9,7 @@ import { StatusScreen } from "@/components/status-screen";
 import { FarmProvider } from "@/state/farm-provider";
 import { AuthProvider, useAuth } from "@/state/auth-provider";
 
-const AUTH_PATHS = new Set(["/sign-in", "/create-account", "/forgot-password", "/reset-password"]);
+const AUTH_PATHS = new Set(["/auth/sign-in", "/auth/create-account", "/auth/forgot-password", "/auth/reset-password"]);
 
 /**
  * Public pages, rendered bare: no session, no app shell. "/" is the exported
@@ -124,7 +124,7 @@ function RouteContent({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (authRoute && user) router.replace(DASHBOARD_HOME);
-    else if (!authRoute && !user && !error) router.replace("/sign-in/");
+    else if (!authRoute && !user && !error) router.replace("/auth/sign-in/");
   }, [authRoute, error, ready, router, user]);
 
   useEffect(() => {

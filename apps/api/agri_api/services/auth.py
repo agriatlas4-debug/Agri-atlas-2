@@ -609,13 +609,13 @@ def register_auth_guards(app) -> None:
             # (/monitoring/index.html) are exported pages and stay guarded.
             return None
 
-        if path in {"/sign-in", "/create-account", "/forgot-password", "/reset-password"}:
+        if path in {"/auth/sign-in", "/auth/create-account", "/auth/forgot-password", "/auth/reset-password"}:
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
                 return redirect("/overview")
             return None
 
         if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:
-            return redirect("/sign-in/")
+            return redirect("/auth/sign-in/")
         return None
 
 

@@ -111,7 +111,7 @@ account on a fresh database, set the seeded administrator's code directly:
 UPDATE users SET invite_code = 'KINIGI-XXXXXXXX' WHERE email = 'you@example.rw';
 ```
 
-then register at `/create-account` with that email and code. As a fallback for
+then register at `/auth/create-account` with that email and code. As a fallback for
 a brand-new deployment with no code in the database yet, the one-time
 `AGRI_BOOTSTRAP_INVITE` environment variable still creates the first Admin:
 

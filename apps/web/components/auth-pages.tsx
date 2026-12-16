@@ -637,7 +637,7 @@ export function ForgotPasswordPage() {
               Remembered your password? <Link href="/sign-in">Sign in</Link>
             </p>
             <p className="auth-bottom-link">
-              New to Agri-Atlas? <Link href="/create-account">Create account</Link>
+              New to Agri-Atlas? <Link href="/auth/create-account">Create account</Link>
             </p>
           </div>
         </section>
