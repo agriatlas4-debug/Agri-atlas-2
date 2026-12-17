@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import db
+from . import db, rules
 from .validation import require_bool, require_email, require_enum, require_iso_date, require_number, require_phone, require_text
 
 LEVELS = {"info", "good", "warn", "crit"}
@@ -160,6 +160,12 @@ CREATE TABLE IF NOT EXISTS inspections (
 CREATE TABLE IF NOT EXISTS actuator_overrides (
     actuator TEXT PRIMARY KEY,
     mode TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rule_profiles (
+    crop TEXT PRIMARY KEY,
+    rules TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
@@ -348,6 +354,12 @@ CREATE TABLE IF NOT EXISTS inspections (
 CREATE TABLE IF NOT EXISTS actuator_overrides (
     actuator TEXT PRIMARY KEY,
     mode TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rule_profiles (
+    crop TEXT PRIMARY KEY,
+    rules TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
@@ -1086,6 +1098,52 @@ class Store:
                     (actuator, mode, dt.datetime.now().isoformat(timespec="seconds")),
                 )
 
+    # -------------------------------------------------------------------- rules
+
+    def active_rule_crop(self) -> str:
+        stored = self.config_value("rule_crop")
+        return stored if stored in rules.CROPS else rules.CROPS[0]
+
+    def set_active_rule_crop(self, crop: str) -> str:
+        clean = rules.validate_crop(crop)
+        self.set_config_value("rule_crop", clean)
+        return clean
+
+    def rule_profile(self, crop: str) -> dict[str, Any]:
+        """Saved profile for one crop, or its built-in defaults."""
+        clean = rules.validate_crop(crop)
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT rules, updated_at FROM rule_profiles WHERE crop = ?", (clean,)
+            ).fetchone()
+        if row is not None:
+            try:
+                parsed = json.loads(str(row["rules"]))
+                validated = rules.validate_rules(parsed)
+                return {"rules": validated, "is_default": False, "updated_at": str(row["updated_at"])}
+            except (ValueError, TypeError):
+                # A corrupt row is treated like an unsaved crop; defaults are safe.
+                pass
+        return {"rules": rules.default_rules(clean), "is_default": True, "updated_at": None}
+
+    def save_rule_profile(self, crop: str, payload_rules: Any) -> dict[str, Any]:
+        clean = rules.validate_crop(crop)
+        validated = rules.validate_rules(payload_rules)
+        updated_at = dt.datetime.now().isoformat(timespec="seconds")
+        with self.connect() as con:
+            con.execute(
+                "INSERT INTO rule_profiles (crop, rules, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(crop) DO UPDATE SET rules = excluded.rules, updated_at = excluded.updated_at",
+                (clean, json.dumps(validated), updated_at),
+            )
+        return self.rule_profile(clean)
+
+    def reset_rule_profile(self, crop: str) -> dict[str, Any]:
+        clean = rules.validate_crop(crop)
+        with self.connect() as con:
+            con.execute("DELETE FROM rule_profiles WHERE crop = ?", (clean,))
+        return self.rule_profile(clean)
+
     # ------------------------------------------------------------------- reset
 
     def reset_farm_data(self) -> None:
@@ -1095,4 +1153,6 @@ class Store:
             con.execute("DELETE FROM inspections")
             con.execute("DELETE FROM stock_items")
             con.execute("DELETE FROM settings")
+            con.execute("DELETE FROM rule_profiles")
+            con.execute("DELETE FROM app_config WHERE key = 'rule_crop'")
         self.seed()

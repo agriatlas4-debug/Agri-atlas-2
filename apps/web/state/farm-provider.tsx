@@ -27,6 +27,9 @@ import {
   type LiveFrame,
   type PlantHealthResponse,
   type Readings,
+  type RuleConfig,
+  type RuleCrop,
+  type RulesOverview,
   type SensorChannel,
   type StockItem,
   type TeamUser,
@@ -38,13 +41,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as api from "@/lib/api";
 import { PARAMS } from "@/lib/config";
 import { fmt } from "@/lib/format";
-import { emptyActuators, runRules, type RuleHit } from "@/lib/rules";
+import { emptyActuators, normalizeRuleOverview, runRules, type RuleHit } from "@/lib/rules";
 import { classify, fmtRange, stageForDay, type Classification, type Level as SpecLevel, type Point } from "@/lib/spec";
 import { dayNow } from "@/lib/time";
 import { isoDateError } from "@/lib/validation";
 
 const RANK: Record<string, number> = { none: 0, good: 0, warn: 1, crit: 2 };
-const RULE_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"] as const;
 const ALERT_LEVELS: Level[] = ["info", "good", "warn", "crit"];
 
 const DEFAULT_SETTINGS: FarmSettings = {
@@ -80,6 +82,7 @@ export interface FarmContextValue {
   history: Record<string, Point[]>;
   actions: Actuators;
   hits: RuleHit[];
+  rulesOverview: RulesOverview | null;
   day: number;
   stage: number;
   connected: boolean;
@@ -108,6 +111,9 @@ export interface FarmContextValue {
   ackAllAlerts: () => Promise<void>;
   clearAlerts: () => Promise<void>;
   setOverride: (actuator: ActuatorKey, mode: ActuatorMode) => Promise<void>;
+  saveRules: (rules: RuleConfig[]) => Promise<RulesOverview>;
+  switchRuleCrop: (crop: RuleCrop) => Promise<RulesOverview>;
+  resetRules: () => Promise<RulesOverview>;
   classifyPhoto: (file: File) => Promise<void>;
   requestPhotoCheck: () => Promise<void>;
   resetFarm: () => Promise<void>;
@@ -291,6 +297,14 @@ function normalizeActuators(value: unknown): Actuators | null {
   return out;
 }
 
+function normalizeRuleResponse(raw: unknown): RulesOverview | null {
+  const overview = normalizeRuleOverview(raw);
+  if (!overview) return null;
+  const record = asRecord(raw);
+  const actuators = normalizeActuators(record?.actuators);
+  return actuators ? { ...overview, actuators } : overview;
+}
+
 function normalizeProbs(value: unknown): Record<string, number> {
   const record = asRecord(value);
   if (!record) return {};
@@ -371,6 +385,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<Record<string, Point[]>>({});
   const [actions, setActions] = useState<Actuators>(emptyActuators);
   const [hits, setHits] = useState<RuleHit[]>([]);
+  const [rulesOverview, setRulesOverview] = useState<RulesOverview | null>(null);
   const [day, setDay] = useState(0);
   const [stage, setStage] = useState(0);
   const [connected, setConnected] = useState(false);
@@ -390,6 +405,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const historyRef = useRef<Record<string, Point[]>>({});
   const modesRef = useRef<Partial<Record<ActuatorKey, ActuatorMode>>>({});
   const lastLevelsRef = useRef<LevelMemory>({});
+  const rulesRef = useRef<RuleConfig[]>([]);
+  const readingsRef = useRef<Readings>({});
+  const stageRef = useRef(0);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -433,11 +451,30 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /* ------------------------------------------------------------------ rules */
+
+  const applyRuleOverview = useCallback((overview: RulesOverview) => {
+    setRulesOverview(overview);
+    rulesRef.current = overview.rules;
+    const nextActions = normalizeActuators(overview.actuators);
+    if (nextActions) {
+      setActions(nextActions);
+      const modes: Partial<Record<ActuatorKey, ActuatorMode>> = {};
+      for (const key of ACTUATOR_KEYS) modes[key] = nextActions[key].mode ?? "auto";
+      modesRef.current = modes;
+    }
+    const currentStage =
+      stageRef.current > 0 ? stageRef.current : stageForDay(dayNow(settingsRef.current.planting)).id;
+    const evaluation = runRules(readingsRef.current, currentStage, modesRef.current, overview.rules);
+    setHits(evaluation.hits);
+  }, []);
+
   /* ----------------------------------------------------------------- ingest */
 
   const ingest = useCallback(
     (frame: LiveFrame, first = false) => {
       const normalized = normalizeReadings(frame.readings);
+      readingsRef.current = normalized;
       const now = Date.now();
       for (const p of PARAMS) {
         const lists = historyRef.current;
@@ -453,6 +490,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
 
       const stageId =
         frame.stage && frame.stage > 0 ? frame.stage : stageForDay(dayNow(settingsRef.current.planting)).id;
+      stageRef.current = stageId;
 
       const status: StatusMap = {};
       for (const p of PARAMS) {
@@ -479,14 +517,14 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         lastLevelsRef.current[p.k] = result.lvl;
       }
 
-      const evaluation = runRules(normalized, stageId, modesRef.current);
+      const evaluation = runRules(normalized, stageId, modesRef.current, rulesRef.current);
       for (const hit of evaluation.hits) {
         if (!lastLevelsRef.current[hit.id]) {
           void pushAlert(hit.level, hit.msg, "Automation rule " + hit.id + " fired.", hit.id);
         }
       }
-      for (const id of RULE_IDS) {
-        lastLevelsRef.current[id] = evaluation.hits.some((hit) => hit.id === id);
+      for (const rule of rulesRef.current) {
+        lastLevelsRef.current[rule.id] = evaluation.hits.some((hit) => hit.id === rule.id);
       }
 
       const currentDay = frame.day && frame.day > 0 ? frame.day : dayNow(settingsRef.current.planting);
@@ -653,19 +691,25 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections] = await Promise.allSettled([
-        api.fetchSettings(),
-        api.fetchStock(),
-        api.fetchUsers(),
-        api.fetchAlerts(),
-        api.fetchInspections(),
-      ]);
+      const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections, nextRules] =
+        await Promise.allSettled([
+          api.fetchSettings(),
+          api.fetchStock(),
+          api.fetchUsers(),
+          api.fetchAlerts(),
+          api.fetchInspections(),
+          api.fetchRules(),
+        ]);
       if (cancelled) return;
       if (nextSettings.status === "fulfilled") setSettings(normalizeSettings(nextSettings.value));
       if (nextStock.status === "fulfilled") setStock(normalizeStock(nextStock.value));
       if (nextUsers.status === "fulfilled") setUsers(normalizeUsers(nextUsers.value));
       if (nextAlerts.status === "fulfilled") setAlerts(normalizeAlerts(nextAlerts.value));
       if (nextInspections.status === "fulfilled") setInspections(normalizeInspections(nextInspections.value));
+      if (nextRules.status === "fulfilled") {
+        const overview = normalizeRuleResponse(nextRules.value);
+        if (overview) applyRuleOverview(overview);
+      }
       setReady(true);
       if (nextSettings.status === "rejected") {
         setSource({ ok: false, msg: "Can't reach the farm server" });
@@ -675,7 +719,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [poll]);
+  }, [poll, applyRuleOverview]);
 
   /* ----------------------------------------------------------- refresh polls */
 
@@ -847,6 +891,33 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     if (next) setActions(next);
   }, []);
 
+  const saveRules = useCallback(
+    async (rules: RuleConfig[]) => {
+      const overview = normalizeRuleResponse(await api.putRules(rules));
+      if (!overview) throw new Error("Invalid rule profile response");
+      applyRuleOverview(overview);
+      return overview;
+    },
+    [applyRuleOverview],
+  );
+
+  const switchRuleCrop = useCallback(
+    async (crop: RuleCrop) => {
+      const overview = normalizeRuleResponse(await api.postRuleCrop(crop));
+      if (!overview) throw new Error("Invalid rule profile response");
+      applyRuleOverview(overview);
+      return overview;
+    },
+    [applyRuleOverview],
+  );
+
+  const resetRules = useCallback(async () => {
+    const overview = normalizeRuleResponse(await api.resetRuleProfile());
+    if (!overview) throw new Error("Invalid rule profile response");
+    applyRuleOverview(overview);
+    return overview;
+  }, [applyRuleOverview]);
+
   const classifyPhoto = useCallback(
     async (file: File) => {
       setVision({ busy: true });
@@ -887,21 +958,24 @@ export function FarmProvider({ children }: { children: ReactNode }) {
 
   const resetFarm = useCallback(async () => {
     await api.resetFarm();
-    const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections] = await Promise.all([
+    const [nextSettings, nextStock, nextUsers, nextAlerts, nextInspections, nextRules] = await Promise.all([
       api.fetchSettings(),
       api.fetchStock(),
       api.fetchUsers(),
       api.fetchAlerts(),
       api.fetchInspections(),
+      api.fetchRules(),
     ]);
     setSettings(normalizeSettings(nextSettings));
     setStock(normalizeStock(nextStock));
     setUsers(normalizeUsers(nextUsers));
     setAlerts(normalizeAlerts(nextAlerts));
     setInspections(normalizeInspections(nextInspections));
+    const overview = normalizeRuleResponse(nextRules);
+    if (overview) applyRuleOverview(overview);
     historyRef.current = {};
     setHistory({});
-  }, []);
+  }, [applyRuleOverview]);
 
   const resetLive = useCallback(() => {
     historyRef.current = {};
@@ -937,6 +1011,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       history,
       actions,
       hits,
+      rulesOverview,
       day,
       stage,
       connected,
@@ -963,6 +1038,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       ackAllAlerts,
       clearAlerts,
       setOverride,
+      saveRules,
+      switchRuleCrop,
+      resetRules,
       classifyPhoto,
       requestPhotoCheck,
       resetFarm,
@@ -982,6 +1060,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       history,
       actions,
       hits,
+      rulesOverview,
       day,
       stage,
       connected,
@@ -1006,6 +1085,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       ackAllAlerts,
       clearAlerts,
       setOverride,
+      saveRules,
+      switchRuleCrop,
+      resetRules,
       classifyPhoto,
       requestPhotoCheck,
       resetFarm,

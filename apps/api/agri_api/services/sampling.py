@@ -94,6 +94,34 @@ class Runtime:
             "rows": self.store.reading_count(),
         }
 
+    # -------------------------------------------------------------------- rules
+
+    def _rule_configs(self) -> list[dict[str, Any]]:
+        """Active crop's saved profile (defaults when that crop is unsaved)."""
+        crop = self.store.active_rule_crop()
+        return self.store.rule_profile(crop)["rules"]
+
+    def _decide(self, stage: int) -> dict[str, Any]:
+        return rules.decide(self.readings, stage, self.overrides, self._rule_configs())
+
+    def actuators_snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                key: {
+                    "on": bool(state.get("on")),
+                    "why": list(state.get("why") or []),
+                    "mode": state.get("mode", "auto"),
+                }
+                for key, state in self.actuators.items()
+            }
+
+    def reevaluate_rules(self) -> dict[str, Any]:
+        """Re-run the active profile after a rule or crop change."""
+        with self.lock:
+            _, stage = self.day_stage()
+            self.actuators = self._decide(stage)
+        return self.actuators_snapshot()
+
     # -------------------------------------------------------------------- ingest
 
     def ingest(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +144,7 @@ class Runtime:
         with self.lock:
             duplicate = self.store.reading_ts_exists(self.settings.season, ts)
             self.readings = readings
-            self.actuators = rules.decide(readings, stage, self.overrides)
+            self.actuators = self._decide(stage)
             self.device_name = device
             self.device_ts = ts
             self._seen_monotonic = time.monotonic()
@@ -246,7 +274,7 @@ class Runtime:
             self.overrides[actuator] = mode
             self.store.set_override(actuator, mode)
             _, stage = self.day_stage()
-            self.actuators = rules.decide(self.readings, stage, self.overrides)
+            self.actuators = self._decide(stage)
             return dict(self.actuators)
 
     # ---------------------------------------------------------------------- frame

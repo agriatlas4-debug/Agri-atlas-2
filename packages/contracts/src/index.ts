@@ -359,6 +359,55 @@ export interface ModelStatusResponse {
   training_data: VisionTrainingReadiness;
 }
 
+/* -------------------------------------------------------------------- rules */
+
+/** Crop profiles available in the rule set. Each crop keeps its own saved rules. */
+export const RULE_CROPS = ["Potato", "Maize", "Beans", "Tomato"] as const;
+export type RuleCrop = (typeof RULE_CROPS)[number];
+
+export const RULE_STAGES = [1, 2, 3, 4] as const;
+export type RuleStage = (typeof RULE_STAGES)[number];
+
+/** Sensor channels a rule condition can read. */
+export const RULE_SENSORS = ["airTemp", "rh", "soilTemp", "moist", "ph", "soilO2"] as const;
+export type RuleSensor = (typeof RULE_SENSORS)[number];
+
+export const RULE_OPERATORS = ["gt", "gte", "lt", "lte"] as const;
+export type RuleOperator = (typeof RULE_OPERATORS)[number];
+
+export type RuleLevel = "info" | "warn" | "crit";
+
+export type RuleThresholdKey = "1" | "2" | "3" | "4";
+
+export interface RuleConfig {
+  /** `R1`–`R7` and `IRR` are built-ins; custom rules use `R8`, `R9`, … */
+  id: string;
+  builtin: boolean;
+  enabled: boolean;
+  sensor: RuleSensor;
+  operator: RuleOperator;
+  /** Threshold per crop stage; every stage carries a valid value. */
+  thresholds: Record<RuleThresholdKey, number>;
+  stages: RuleStage[];
+  actuators: ActuatorKey[];
+  level: RuleLevel;
+  alert: string;
+}
+
+export interface RulesOverview {
+  ok: true;
+  crop: RuleCrop;
+  crops: RuleCrop[];
+  rules: RuleConfig[];
+  is_default: boolean;
+  updated_at: string | null;
+  /** Actuator states re-evaluated by the server after the change. */
+  actuators?: Actuators;
+}
+
+/** Sentinel for endpoints that answer with a rule profile overview. */
+export type RuleProfileResponse = RulesOverview;
+
 /* -------------------------------------------------------------- farm records */
 
 export interface FarmSettings {
@@ -489,6 +538,9 @@ export const API = {
   ingest: "/api/ingest",
   device: "/api/device",
   settings: "/api/settings",
+  rules: "/api/rules",
+  rulesCrop: "/api/rules/crop",
+  rulesReset: "/api/rules/reset",
   stock: "/api/stock",
   users: "/api/users",
   alerts: "/api/alerts",

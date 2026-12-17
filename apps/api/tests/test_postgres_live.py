@@ -36,6 +36,7 @@ TABLES = (
     "alerts",
     "inspections",
     "actuator_overrides",
+    "rule_profiles",
     "vision_frames",
 )
 

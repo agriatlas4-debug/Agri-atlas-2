@@ -84,6 +84,16 @@ export function isoDateError(value: string, label: string): string | null {
   return valid ? null : `Enter a valid ${label.toLowerCase()}.`;
 }
 
+export function maxTextError(
+  value: FormDataEntryValue | string | null | undefined,
+  label: string,
+  max: number,
+): string | null {
+  const clean = text(value);
+  if (clean.length > max) return `${label} must be ${max} characters or fewer.`;
+  return null;
+}
+
 /** Focus the first input whose name has an error. */
 export function focusFirstError(form: HTMLFormElement | null, errors: Record<string, string | null | undefined>): void {
   if (!form) return;

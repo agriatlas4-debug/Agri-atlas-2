@@ -17,6 +17,9 @@ import {
   type Inspection,
   type PlantHealthResponse,
   type Readings,
+  type RuleConfig,
+  type RuleCrop,
+  type RulesOverview,
   type SmsMessage,
   type SmsOverview,
   type SmsRecipient,
@@ -195,14 +198,26 @@ export const fetchPlantHealth = async (): Promise<PlantHealthResponse> => {
 
 /* ------------------------------------------------------------------ actuators */
 
-export async function setActuatorMode(actuator: string, mode: string): Promise<Actuators> {
+export const setActuatorMode = async (actuator: string, mode: string): Promise<Actuators> => {
   const body = await request<{ ok: boolean; actuators: Actuators; error?: string }>(API.actuators, {
     ...jsonBody({ actuator, mode }),
     method: "POST",
   });
   if (!body.ok) throw new ApiError(body.error ?? "Actuator command failed", 400);
   return body.actuators;
-}
+};
+
+/* ---------------------------------------------------------------------- rules */
+
+export const fetchRules = () => request<RulesOverview>(API.rules);
+
+export const putRules = (rules: RuleConfig[]) =>
+  request<RulesOverview>(API.rules, { ...jsonBody({ rules }), method: "PUT" });
+
+export const postRuleCrop = (crop: RuleCrop) =>
+  request<RulesOverview>(API.rulesCrop, jsonBody({ crop }));
+
+export const resetRuleProfile = () => request<RulesOverview>(API.rulesReset, { method: "POST" });
 
 /* ------------------------------------------------------------------ farm data */
 
