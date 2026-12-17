@@ -182,6 +182,26 @@ def test_history_endpoint_rejects_bad_hours(client):
         assert response.get_json()["ok"] is False
 
 
+def test_history_window_is_anchored_to_the_latest_logged_row(client, ingest):
+    older = (dt.datetime.now() - dt.timedelta(hours=10)).strftime("%Y-%m-%d %H:%M:%S")
+    newer = (dt.datetime.now() - dt.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
+    ingest(ts=older)
+    ingest(ts=newer)
+    payload = client.get("/api/history?hours=6").get_json()
+    assert payload["ok"] is True
+    # Server-clock windowing would exclude both rows; anchoring to `newer`
+    # keeps the six hours that end at the newest sample.
+    assert [row["ts"] for row in payload["rows"]] == [older, newer]
+
+
+def test_readings_since_returns_the_most_recent_rows_when_capped(store, settings):
+    times = [f"2026-08-10 12:0{i}:00" for i in range(5)]
+    for ts in times:
+        store.insert_reading({"ts": ts, "greenhouse": settings.season}, ["ts", "greenhouse"])
+    rows = store.readings_since(settings.season, "2026-08-10 00:00:00", limit=3)
+    assert [row["ts"] for row in rows] == times[-3:]
+
+
 def test_rules_drive_irrigation_from_moisture_without_a_soil_oxygen_sensor():
     """No soilO2 hardware: moisture alone decides `irrig`."""
     states = rules.decide({"rh": 92.0, "moist": 50.0}, stage=2)

@@ -39,6 +39,7 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import * as api from "@/lib/api";
+import { ANALYTICS_MAX_HOURS } from "@/lib/analytics";
 import { PARAMS } from "@/lib/config";
 import { fmt } from "@/lib/format";
 import { emptyActuators, normalizeRuleOverview, runRules, type RuleHit } from "@/lib/rules";
@@ -48,6 +49,8 @@ import { isoDateError } from "@/lib/validation";
 
 const RANK: Record<string, number> = { none: 0, good: 0, warn: 1, crit: 2 };
 const ALERT_LEVELS: Level[] = ["info", "good", "warn", "crit"];
+const HISTORY_MAX_MS = ANALYTICS_MAX_HOURS * 3600e3;
+const HISTORY_MIN_HOURS = 24;
 
 const DEFAULT_SETTINGS: FarmSettings = {
   farm: "Kinigi greenhouse A",
@@ -80,6 +83,9 @@ export interface FarmContextValue {
   readings: Readings;
   live: StatusMap;
   history: Record<string, Point[]>;
+  historyLoading: boolean;
+  historyError: string | null;
+  reloadHistory: () => void;
   actions: Actuators;
   hits: RuleHit[];
   rulesOverview: RulesOverview | null;
@@ -400,6 +406,42 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Parse a stored `YYYY-MM-DD HH:MM:SS` timestamp in the device's wall clock. */
+function parseHistoryTs(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(text)) return null;
+  const ms = new Date(text.replace(" ", "T")).getTime();
+  if (!Number.isFinite(ms)) return null;
+  const now = Date.now();
+  // Reject clock-garbage rows (far future or older than the 30-day API cap).
+  if (ms < now - 400 * 24 * 3600e3 || ms > now + 24 * 3600e3) return null;
+  return ms;
+}
+
+/** Validate `/api/history` rows into per-channel point lists. */
+function normalizeHistory(payload: unknown): Record<string, Point[]> | null {
+  const record = asRecord(payload);
+  if (!record || record.ok !== true || !Array.isArray(record.rows)) return null;
+  const lists: Record<string, Point[]> = {};
+  for (const p of PARAMS) lists[p.k] = [];
+  for (const raw of record.rows.slice(0, 20000)) {
+    const row = asRecord(raw);
+    if (!row) continue;
+    const t = parseHistoryTs(row.ts);
+    if (t == null) continue;
+    for (const p of PARAMS) {
+      const value = row[p.k];
+      if (typeof value !== "number" || !Number.isFinite(value)) continue;
+      const limits = SENSOR_LIMITS[p.k as SensorChannel];
+      if (!limits || value < limits[0] || value > limits[1]) continue;
+      lists[p.k]!.push({ t, v: value });
+    }
+  }
+  for (const p of PARAMS) lists[p.k]!.sort((a, b) => a.t - b.t);
+  return lists;
+}
+
 
 
 export function FarmProvider({ children }: { children: ReactNode }) {
@@ -413,6 +455,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const [readings, setReadings] = useState<Readings>({});
   const [live, setLive] = useState<StatusMap>({});
   const [history, setHistory] = useState<Record<string, Point[]>>({});
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [actions, setActions] = useState<Actuators>(emptyActuators);
   const [hits, setHits] = useState<RuleHit[]>([]);
   const [rulesOverview, setRulesOverview] = useState<RulesOverview | null>(null);
@@ -438,10 +482,17 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const rulesRef = useRef<RuleConfig[]>([]);
   const readingsRef = useRef<Readings>({});
   const stageRef = useRef(0);
+  const chartRangeRef = useRef(chartRange);
+  const loadedHistoryRangeRef = useRef(0);
+  const historyRequestRef = useRef(0);
 
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+
+  useEffect(() => {
+    chartRangeRef.current = chartRange;
+  }, [chartRange]);
 
   useEffect(() => {
     connectedRef.current = connected;
@@ -499,6 +550,77 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     setHits(evaluation.hits);
   }, []);
 
+  /* -------------------------------------------------------- persisted history */
+
+  const mergePersistedHistory = useCallback((lists: Record<string, Point[]>) => {
+    const cutoff = Date.now() - HISTORY_MAX_MS;
+    for (const p of PARAMS) {
+      const persisted = lists[p.k] ?? [];
+      const existing = historyRef.current[p.k] ?? [];
+      const newest = persisted.length ? (persisted[persisted.length - 1]?.t ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY;
+      const merged: Point[] = [];
+      for (const pt of persisted) {
+        if (pt.t < cutoff) continue;
+        const last = merged[merged.length - 1];
+        if (last && Math.abs(pt.t - last.t) < 1000) merged[merged.length - 1] = pt;
+        else merged.push(pt);
+      }
+      // Keep live points newer than the persisted tail (1-minute resolution
+      // around "now"); older live points are already represented by the log.
+      for (const pt of existing) {
+        if (pt.t <= newest || pt.t < cutoff) continue;
+        const last = merged[merged.length - 1];
+        if (last && Math.abs(pt.t - last.t) < 60_000) merged[merged.length - 1] = pt;
+        else merged.push(pt);
+      }
+      merged.sort((a, b) => a.t - b.t);
+      historyRef.current[p.k] = merged;
+    }
+  }, []);
+
+  const loadHistory = useCallback(
+    async (hours: number, force = false) => {
+      const wanted = Math.max(1, Math.min(24 * 30, Math.round(hours)));
+      if (!force && wanted <= loadedHistoryRangeRef.current) return;
+      const requestId = historyRequestRef.current + 1;
+      historyRequestRef.current = requestId;
+      setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const payload = await api.fetchHistory(wanted);
+        if (historyRequestRef.current !== requestId) return;
+        const lists = normalizeHistory(payload);
+        if (!lists) throw new Error("Invalid history response");
+        mergePersistedHistory(lists);
+        loadedHistoryRangeRef.current = Math.max(loadedHistoryRangeRef.current, wanted);
+        setHistory({ ...historyRef.current });
+      } catch (error) {
+        if (historyRequestRef.current !== requestId) return;
+        setHistoryError(errorMessage(error));
+      } finally {
+        if (historyRequestRef.current === requestId) setHistoryLoading(false);
+      }
+    },
+    [mergePersistedHistory],
+  );
+
+  useEffect(() => {
+    void loadHistory(Math.max(chartRange, HISTORY_MIN_HOURS));
+  }, [chartRange, loadHistory]);
+
+  useEffect(() => {
+    // The API stores a sample every 5 minutes; refresh 24 h+ windows on the
+    // same cadence so gaps in the live stream do not freeze long ranges.
+    const timer = window.setInterval(() => {
+      void loadHistory(Math.max(chartRangeRef.current, HISTORY_MIN_HOURS, loadedHistoryRangeRef.current), true);
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [loadHistory]);
+
+  const reloadHistory = useCallback(() => {
+    void loadHistory(Math.max(chartRangeRef.current, HISTORY_MIN_HOURS, loadedHistoryRangeRef.current), true);
+  }, [loadHistory]);
+
   /* ----------------------------------------------------------------- ingest */
 
   const ingest = useCallback(
@@ -506,17 +628,18 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       const normalized = normalizeReadings(frame.readings);
       readingsRef.current = normalized;
       const now = Date.now();
+      const cutoff = now - HISTORY_MAX_MS;
+      const nextHistory: Record<string, Point[]> = { ...historyRef.current };
       for (const p of PARAMS) {
-        const lists = historyRef.current;
-        const points = lists[p.k] ?? (lists[p.k] = []);
         const value = normalized[p.k];
         if (value == null) continue;
+        const points = (historyRef.current[p.k] ?? []).slice();
         const last = points[points.length - 1];
         if (!last || now - last.t >= 60000 || first) points.push({ t: now, v: value });
-        else last.v = value; // 1-minute resolution
-        const cutoff = now - 24 * 3600e3;
-        while (points.length && (points[0]?.t ?? now) < cutoff) points.shift();
+        else points[points.length - 1] = { ...last, v: value }; // 1-minute resolution
+        nextHistory[p.k] = points.filter((point) => point.t >= cutoff);
       }
+      historyRef.current = nextHistory;
 
       const stageId =
         frame.stage && frame.stage > 0 ? frame.stage : stageForDay(dayNow(settingsRef.current.planting)).id;
@@ -854,10 +977,12 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     if (patch.planting) {
       historyRef.current = {};
       lastLevelsRef.current = {};
+      loadedHistoryRangeRef.current = 0;
       setHistory({});
+      void loadHistory(Math.max(chartRangeRef.current, HISTORY_MIN_HOURS), true);
     }
     return next;
-  }, []);
+  }, [loadHistory]);
 
   const addStock = useCallback(async (item: Pick<StockItem, "name" | "cat" | "qty" | "unit" | "min">) => {
     const created = normalizeStock([await api.postStock(item)])[0];
@@ -1004,14 +1129,18 @@ export function FarmProvider({ children }: { children: ReactNode }) {
     const overview = normalizeRuleResponse(nextRules);
     if (overview) applyRuleOverview(overview);
     historyRef.current = {};
+    loadedHistoryRangeRef.current = 0;
     setHistory({});
-  }, [applyRuleOverview]);
+    void loadHistory(Math.max(chartRangeRef.current, HISTORY_MIN_HOURS), true);
+  }, [applyRuleOverview, loadHistory]);
 
   const resetLive = useCallback(() => {
     historyRef.current = {};
     lastLevelsRef.current = {};
+    loadedHistoryRangeRef.current = 0;
     setHistory({});
-  }, []);
+    void loadHistory(Math.max(chartRangeRef.current, HISTORY_MIN_HOURS), true);
+  }, [loadHistory]);
 
   const readingsSample = useCallback(() => {
     const sample = Object.fromEntries(
@@ -1039,6 +1168,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       readings,
       live,
       history,
+      historyLoading,
+      historyError,
+      reloadHistory,
       actions,
       hits,
       rulesOverview,
@@ -1088,6 +1220,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       readings,
       live,
       history,
+      historyLoading,
+      historyError,
+      reloadHistory,
       actions,
       hits,
       rulesOverview,

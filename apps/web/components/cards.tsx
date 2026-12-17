@@ -11,7 +11,8 @@
 import type { AlertEvent, PlantHealthResponse, PlantRiskLevel, SensorChannel } from "@agri/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { ACTUATORS, CYCLE_END, ON_WORD, P, STAGES, param } from "@/lib/config";
+import { ACTUATORS, CYCLE_END, ON_WORD, P, STAGES, param, type RangeSpec } from "@/lib/config";
+import { latestPointTime, sliceWindow } from "@/lib/analytics";
 import { fmt, LVL_TXT, tm } from "@/lib/format";
 import { Icon } from "@/lib/icons";
 import { visionFrameUrl } from "@/lib/api";
@@ -455,6 +456,30 @@ export function HealthCard() {
 
 const TREND_KEYS: SensorChannel[] = ["airTemp", "rh", "soilTemp", "moist", "ph"];
 
+/** Last-24-hours slice ending at the newest sample, so a 7-day history is not plotted here. */
+function TrendChart({
+  seriesKey,
+  spec,
+}: {
+  seriesKey: SensorChannel;
+  spec: RangeSpec | null;
+}) {
+  const { history } = useFarm();
+  const latest = latestPointTime({ [seriesKey]: history[seriesKey] });
+  const points = sliceWindow(history[seriesKey], latest, 24);
+  const p = param(seriesKey);
+  return (
+    <LineChart
+      series={[{ color: p.grp === "soil" ? "var(--soil)" : "var(--leaf)", pts: points }]}
+      band={spec?.g ?? null}
+      yLabel={p.label}
+      unit={p.unit}
+      formatValue={(value) => fmt(seriesKey, value)}
+      h={220}
+    />
+  );
+}
+
 export function TrendCard() {
   const { chartKey, setChartKey, history, settings } = useFarm();
   const key = TREND_KEYS.includes(chartKey as SensorChannel) ? (chartKey as SensorChannel) : "airTemp";
@@ -485,16 +510,7 @@ export function TrendCard() {
       {(history[key] ?? []).length === 0 ? (
         <ChartSkeleton height={220} />
       ) : (
-        <LineChart
-          series={[
-            {
-              color: P[key]!.grp === "soil" ? "var(--soil)" : "var(--leaf)",
-              pts: history[key] ?? [],
-            },
-          ]}
-          band={spec?.g ?? null}
-          yLabel={P[key]!.label}
-        />
+        <TrendChart seriesKey={key} spec={spec} />
       )}
       <div className="tiny muted">
         {P[key]!.label} in {P[key]!.unit || "pH units"}. Shaded band is the optimal range for stage{" "}

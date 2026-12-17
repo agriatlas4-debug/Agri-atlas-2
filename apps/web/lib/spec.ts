@@ -60,10 +60,18 @@ export function classify(key: string, value: number | null | undefined, stageId:
   }
 
   if (spec.fluct && history && history.length > 3) {
-    const values = history.slice(-48).map((h) => h.v);
-    const swing = Math.max(...values) - Math.min(...values);
-    if (swing > spec.fluct) {
-      return { lvl: "crit", why: "Moisture swing " + swing.toFixed(0) + "% in 24 h (knobs / cracks)" };
+    // Compare against the last 24 h of samples (the history mixes 1-minute
+    // live points and the 5-minute persisted cadence).
+    const latestT = history[history.length - 1]?.t ?? 0;
+    const since = latestT - 24 * 3600e3;
+    const values = history
+      .filter((h) => h.t >= since && Number.isFinite(h.v))
+      .map((h) => h.v);
+    if (values.length > 3) {
+      const swing = Math.max(...values) - Math.min(...values);
+      if (swing > spec.fluct) {
+        return { lvl: "crit", why: "Moisture swing " + swing.toFixed(0) + "% in 24 h (knobs / cracks)" };
+      }
     }
   }
 

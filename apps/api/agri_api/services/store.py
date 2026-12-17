@@ -556,13 +556,28 @@ class Store:
         return [dict(r) for r in reversed(rows)]
 
     def readings_since(self, season: int, since: str, limit: int = 5000) -> list[dict[str, Any]]:
-        """Rows logged at or after `since` (format YYYY-MM-DD HH:MM:SS), oldest first."""
+        """Rows logged at or after `since` (format YYYY-MM-DD HH:MM:SS), oldest first.
+
+        When the window holds more rows than `limit`, the most recent rows win
+        so a capped response still covers the end of the requested range.
+        """
         with self.connect() as con:
             rows = con.execute(
-                "SELECT * FROM readings WHERE greenhouse = ? AND ts >= ? ORDER BY ts LIMIT ?",
+                "SELECT * FROM ("
+                "SELECT * FROM readings WHERE greenhouse = ? AND ts >= ? ORDER BY ts DESC LIMIT ?"
+                ") AS recent ORDER BY ts ASC",
                 (season, since, limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def latest_reading_ts(self, season: int) -> str | None:
+        """Newest logged timestamp for the season, or None when no rows exist."""
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT MAX(ts) AS ts FROM readings WHERE greenhouse = ?", (season,)
+            ).fetchone()
+        value = row["ts"] if row else None
+        return str(value) if value else None
 
     def reading_count(self) -> int:
         with self.connect() as con:

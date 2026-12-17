@@ -10,7 +10,7 @@ from typing import Any
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from ..context import get_runtime, get_settings, get_store
-from ..services.validation import parse_query_float
+from ..services.validation import parse_query_float, parse_timestamp
 
 bp = Blueprint("readings", __name__, url_prefix="/api")
 
@@ -53,14 +53,27 @@ def stream() -> Response:
 
 @bp.get("/history")
 def history() -> Any:
-    """Persisted readings for the Analytics page."""
+    """Persisted readings for the Analytics page.
+
+    The window is anchored to the newest stored row instead of the server
+    clock, so sensor timestamps from another timezone and an offline Pi do not
+    shift the range.
+    """
     settings = get_settings()
     try:
         hours = parse_query_float(request.args.get("hours"), "Hours", minimum=1, maximum=24 * 30, default=24.0)
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    since = (dt.datetime.now() - dt.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
-    rows = get_store().readings_since(settings.season, since)
+    store = get_store()
+    end = dt.datetime.now()
+    latest = parse_timestamp(store.latest_reading_ts(settings.season))
+    if latest:
+        try:
+            end = dt.datetime.strptime(latest, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            pass
+    since = (end - dt.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+    rows = store.readings_since(settings.season, since)
     return jsonify({"ok": True, "hours": hours, "since": since, "rows": rows})
 
 
