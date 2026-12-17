@@ -330,17 +330,47 @@ function normalizeVisionRecord(value: unknown): VisionRecord | null {
   };
 }
 
+function normalizeCandidates(value: unknown): VisionResponse["top2"] {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<{ label: string; prob: number }> = [];
+  for (const item of value.slice(0, 5)) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const label = boundedText(record.label, 120);
+    const prob = finiteNumber(record.prob, 0, 1);
+    if (label && prob != null) out.push({ label, prob });
+  }
+  return out.length ? out : undefined;
+}
+
+function normalizeQuality(value: unknown): VisionResponse["quality"] {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const reasons = Array.isArray(record.reasons)
+    ? record.reasons.map((reason) => boundedText(reason, 120)).filter((reason) => reason.length > 0).slice(0, 6)
+    : [];
+  return { ok: record.ok === true, reasons };
+}
+
 function normalizeVisionResponse(value: unknown): VisionResponse | null {
   const record = asRecord(value);
   if (!record) return null;
   const label = boundedText(record.label, 120);
   if (!label) return null;
+  const reason = boundedText(record.uncertain_reason, 40);
+  const method = boundedText(record.method, 12);
   return {
     label,
     top: boundedText(record.top, 120, label),
     confidence: finiteNumber(record.confidence, 0, 1) ?? 0,
     probs: normalizeProbs(record.probs),
     advice: boundedText(record.advice, 2000),
+    top2: normalizeCandidates(record.top2),
+    quality: normalizeQuality(record.quality),
+    uncertain_reason:
+      reason === "quality" || reason === "low_confidence" || reason === "close_call" ? reason : null,
+    calibrated: record.calibrated === true,
+    method: method === "tta" || method === "single" ? method : undefined,
   };
 }
 

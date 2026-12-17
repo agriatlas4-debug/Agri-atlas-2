@@ -230,10 +230,23 @@ export type ForecastResponse =
       forecast: Record<ForecastTarget, ForecastPoint>;
       warnings: ForecastWarning[];
       sensor_faults: SensorFault[];
+      /** `persistence` means fewer than 3 h of history: 1 h/3 h repeat `now`. */
+      method?: "model" | "persistence";
+      limited_history?: boolean;
     }
   | { ok: false; error: string };
 
 /* -------------------------------------------------------------------- vision */
+
+export interface VisionCandidate {
+  label: string;
+  prob: number;
+}
+
+export interface VisionQuality {
+  ok: boolean;
+  reasons: string[];
+}
 
 export interface VisionResponse {
   label: string;
@@ -241,6 +254,16 @@ export interface VisionResponse {
   confidence: number;
   probs: Record<string, number>;
   advice: string;
+  /** Top two classes ranked by calibrated probability. */
+  top2?: VisionCandidate[];
+  candidates?: VisionCandidate[];
+  quality?: VisionQuality;
+  /** Why the label became `uncertain`, when it did. */
+  uncertain_reason?: "quality" | "low_confidence" | "close_call" | null;
+  /** True when the confidence was fitted with temperature scaling. */
+  calibrated?: boolean;
+  /** `tta` averages several crops and flips; `single` is one center crop. */
+  method?: "tta" | "single";
 }
 
 /** A classification the Pi ran and posted to `POST /api/vision/result`. */
@@ -293,6 +316,9 @@ export type PlantHealthResponse =
         error: string | null;
         warnings: ForecastWarning[];
         sensor_faults: SensorFault[];
+        /** `persistence` means under 3 h of history: 1 h and 3 h repeat the now values. */
+        method?: "model" | "persistence" | null;
+        limited_history?: boolean;
       };
       vision: {
         available: true;

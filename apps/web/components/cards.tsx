@@ -319,7 +319,7 @@ export function AlertRows({ list, max = 4 }: { list: AlertEvent[]; max?: number 
 /* --------------------------------------------------------------- camera card */
 
 export function CamCard({ compact = false }: { compact?: boolean }) {
-  const { device, latestVision } = useFarm();
+  const { device, latestVision, photoBusy, requestPhotoCheck } = useFarm();
   const [nonce, setNonce] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -351,7 +351,7 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
         {!hasFrame || failed ? (
           <div className="cam-error small muted">
             {online
-              ? "No snapshot yet. Use \u201cAsk the Pi for a photo check\u201d in the AI photo check card to capture one."
+              ? "No snapshot yet. Use \u201cAsk the Pi for a photo check\u201d below to capture one."
               : "The Pi has not reported recently. The last stored snapshot appears when it reconnects."}
           </div>
         ) : (
@@ -378,7 +378,14 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
             </a>
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" variant="primary" disabled={photoBusy} onClick={() => void requestPhotoCheck()}>
+            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the Pi…" : "Ask the Pi for a photo check"}
+          </Button>
+          <span className="tiny muted">Captured and classified on the Pi.</span>
+        </div>
+      )}
     </Card>
   );
 }
@@ -656,10 +663,41 @@ export function AiCard() {
 
 /* ----------------------------------------------------------------- photo card */
 
-export function PhotoCard() {
+const humanLabel = (label: string) => label.replace(/_/g, " ");
+
+function rankProbs(probs: Record<string, number> | undefined, limit = 2): Array<{ label: string; prob: number }> {
+  return Object.entries(probs ?? {})
+    .filter(([, p]) => typeof p === "number" && Number.isFinite(p))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([label, prob]) => ({ label, prob }));
+}
+
+function ProbBars({ rows }: { rows: Array<{ label: string; prob: number }> }) {
+  if (!rows.length) return null;
+  return (
+    <div className="probs" aria-label="Ranked model probabilities">
+      {rows.map((row, index) => (
+        <div key={row.label} className={cn("prob", index === 0 && "lead")}>
+          <span className="prob-label">{humanLabel(row.label)}</span>
+          <span className="prob-pct num">{Math.round(row.prob * 100)}%</span>
+          <span className="pbar" aria-hidden="true">
+            <i style={{ width: `${Math.max(2, Math.round(row.prob * 100))}%` }} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
   const { vision, latestVision, photoBusy, classifyPhoto, requestPhotoCheck } = useFarm();
   const tone = (label: string) =>
     label === "healthy" ? "good" : label === "uncertain" ? "info" : label.includes("late") ? "crit" : "warn";
+  const known = Object.keys(vision?.probs ?? latestVision?.probs ?? {}).map(humanLabel);
+  const uploadRows = vision
+    ? vision.top2?.map((c) => ({ label: c.label, prob: c.prob })) ?? rankProbs(vision.probs)
+    : [];
 
   return (
     <Card>
@@ -669,18 +707,10 @@ export function PhotoCard() {
         </CardTitle>
       </CardHeader>
       <p className="small muted mt-0 mr-0 mb-2.5 ml-0">
-        Ask the Pi to photograph the canopy and classify it on the device, or upload a close, well-lit leaf
-        photo. Pi checks are stored on the server; uploads are shown for this session only.
+        Classify a leaf on the Pi or upload a close, well-lit photo. Pi checks are stored on the server; uploads are
+        shown for this session only.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          id="camCapture"
-          type="button"
-          disabled={photoBusy}
-          onClick={() => void requestPhotoCheck()}
-        >
-          <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the Pi…" : "Ask the Pi for a photo check"}
-        </Button>
         <Button asChild variant="primary" className="w-fit">
           <label>
             <Icon name="cam" size={16} /> Analyze uploaded photo
@@ -703,7 +733,13 @@ export function PhotoCard() {
             />
           </label>
         </Button>
+        {showRequest ? (
+          <Button id="camCapture" type="button" disabled={photoBusy} onClick={() => void requestPhotoCheck()}>
+            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the Pi…" : "Ask the Pi for a photo check"}
+          </Button>
+        ) : null}
       </div>
+      <p className="tiny muted mt-2 mb-0">Capture tip: one leaf, close, even light, filling the frame.</p>
       {vision ? (
         vision.busy ? (
           <p className="small muted">Analysing…</p>
@@ -712,16 +748,15 @@ export function PhotoCard() {
         ) : (
           <div className={`result ${tone(vision.label ?? "")} mt-3`}>
             <h3>
-              {(vision.label ?? "").replace("_", " ")}{" "}
-              <span className="small muted">{Math.round((vision.confidence ?? 0) * 100)}% confident</span>
+              {humanLabel(vision.label ?? "")}{" "}
+              <span className="small muted">
+                {Math.round((vision.confidence ?? 0) * 100)}%{" "}
+                {vision.calibrated ? "calibrated confidence" : "confidence score"}
+              </span>
             </h3>
-            <p className="small m-0">{vision.advice}</p>
+            <ProbBars rows={uploadRows} />
+            <p className="small mt-2 mb-0">{vision.advice}</p>
             <p className="tiny muted mt-2 mb-0">
-              {Object.entries(vision.probs ?? {})
-                .map(([k, p]) => k.replace("_", " ") + " " + Math.round(p * 100) + "%")
-                .join(", ")}
-            </p>
-            <p className="tiny muted mt-1.5 mb-0">
               {vision.source || "Uploaded photo"}
               {vision.analyzedAt ? " · " + new Date(vision.analyzedAt).toLocaleTimeString() : ""}
             </p>
@@ -731,20 +766,23 @@ export function PhotoCard() {
       {latestVision ? (
         <div className={`result ${tone(latestVision.label)} mt-3`}>
           <h3>
-            Pi check: {latestVision.label.replace(/_/g, " ")}{" "}
+            Pi check: {humanLabel(latestVision.label)}{" "}
             <span className="small muted">
-              {latestVision.confidence == null ? "" : Math.round(latestVision.confidence * 100) + "% confident"}
+              {latestVision.confidence == null
+                ? ""
+                : `${Math.round(latestVision.confidence * 100)}% confidence score`}
             </span>
           </h3>
-          <p className="small m-0">{latestVision.advice}</p>
-          <p className="tiny muted mt-2 mb-0">
-            {Object.entries(latestVision.probs ?? {})
-              .map(([k, p]) => k.replace(/_/g, " ") + " " + Math.round(p * 100) + "%")
-              .join(", ")}
-          </p>
-          <p className="tiny muted mt-1.5 mb-0">Classified on the Pi · {latestVision.t}</p>
+          <ProbBars rows={rankProbs(latestVision.probs)} />
+          <p className="small mt-2 mb-0">{latestVision.advice}</p>
+          <p className="tiny muted mt-2 mb-0">Classified on the Pi · {latestVision.t}</p>
         </div>
       ) : null}
+      <p className="tiny muted mt-3 mb-0">
+        {known.length ? `Knows ${known.join(", ")}. ` : ""}
+        Trained on plain-background leaf photos, so retake unclear photos. It does not diagnose water stress; the
+        score is a model output, not a field diagnosis.
+      </p>
     </Card>
   );
 }
@@ -834,6 +872,7 @@ export function DiseaseRiskBand() {
   const risk = plantHealth.risk;
   const level: PlantRiskLevel = stale ? "unknown" : risk.level;
   const forecastReady = plantHealth.forecast.available;
+  const holding = forecastReady && plantHealth.forecast.method === "persistence";
 
   return (
     <Card aria-label="Disease risk">
@@ -843,18 +882,24 @@ export function DiseaseRiskBand() {
         {risk.horizon && !stale ? <Badge tone={RISK_TONE[level]}>Next {risk.horizon}</Badge> : null}
         {stale ? <Badge tone="none">Stale</Badge> : null}
         {diseaseBadge(plantHealth)}
+        <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          <Badge tone={holding ? "warn" : "none"}>
+            {forecastReady ? (holding ? "Warming up: holding current" : "Forecast 1 h + 3 h") : "No forecast yet"}
+          </Badge>
+          <Badge tone="none">{plantHealth.vision ? "Leaf photo" : "No leaf photo"}</Badge>
+        </span>
       </div>
 
       {forecastReady && !stale ? (
-        <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2">
-          {(["1h", "3h"] as const).map((horizon) => {
+        <div className={cn("mt-3 grid gap-x-6 gap-y-2", holding ? "grid-cols-1" : "grid-cols-2")}>
+          {(holding ? (["1h"] as const) : (["1h", "3h"] as const)).map((horizon) => {
             const item = risk.horizons[horizon];
             if (!item) return null;
             return (
               <div key={horizon} className="min-w-0 border-t border-line pt-2">
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink-3">
                   <span className={cn("size-1.5 rounded-full bg-current", RISK_TEXT[item.level])} />
-                  In {horizon}
+                  {holding ? "Current climate (held while warming up)" : `In ${horizon.replace("h", " h")}`}
                 </div>
                 <div className="num mt-0.5 text-[19px] leading-tight font-bold">
                   {item.rh == null ? "—" : `${Math.round(item.rh)} %`}
@@ -880,6 +925,12 @@ export function DiseaseRiskBand() {
       {!forecastReady && !stale ? (
         <p className="small muted mt-2 mb-0" title={plantHealth.forecast.error ?? undefined}>
           The sensor forecast is not available yet, so this is the photo result only.
+        </p>
+      ) : null}
+      {holding && !stale ? (
+        <p className="small muted mt-2 mb-0">
+          Less than 3 h of readings so far, so the 1 h and 3 h cells repeat the current climate instead of a
+          model forecast.
         </p>
       ) : null}
 

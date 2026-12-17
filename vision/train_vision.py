@@ -64,6 +64,43 @@ def evaluate(model, loader, classes):
     return rep, confusion_matrix(y, p).tolist()
 
 
+@torch.no_grad()
+def logits_for(model, loader):
+    model.eval(); Z, Y = [], []
+    for x, y in loader:
+        Z.append(model(x)); Y.append(y)
+    return torch.cat(Z).cpu().numpy(), torch.cat(Y).cpu().numpy()
+
+
+def _nll(logits, labels, temperature):
+    z = logits.astype(np.float64)
+    z = z - z.max(axis=1, keepdims=True)
+    l = z / max(float(temperature), 0.05)
+    l = l - l.max(axis=1, keepdims=True)
+    y = labels.astype(np.int64)
+    return float((np.log(np.exp(l).sum(axis=1)) - l[np.arange(len(y)), y]).mean())
+
+
+def fit_temperature(logits, labels, lo=0.05, hi=5.0):
+    """Temperature scaling: one scalar fitted on the validation split by NLL.
+
+    Stored in vision_meta.json and applied at inference, so the confidence the
+    dashboard shows is calibrated instead of a raw overconfident softmax score.
+    """
+    grid = np.exp(np.linspace(np.log(lo), np.log(hi), 80))
+    best = float(min(grid, key=lambda t: _nll(logits, labels, t)))
+    a, b = max(lo, best * 0.8), min(hi, best * 1.25)
+    gr = (np.sqrt(5) - 1) / 2
+    c, d = b - gr * (b - a), a + gr * (b - a)
+    for _ in range(30):
+        if _nll(logits, labels, c) < _nll(logits, labels, d):
+            b = d
+        else:
+            a = c
+        c, d = b - gr * (b - a), a + gr * (b - a)
+    return (a + b) / 2
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/images")
@@ -152,9 +189,14 @@ def main():
             print(f"epoch {ep:02d} loss={l.item():.3f} val_acc={acc:.4f}", flush=True)
         model.cpu().load_state_dict(best_sd)
 
-    # ---- held-out test + export ----
+    # ---- held-out test + calibration + export ----
     rep, cm = evaluate(model, DataLoader(Subset(base, te), batch_size=64), classes)
     print(json.dumps({k: rep[k] for k in classes + ["accuracy"]}, indent=1), flush=True)
+    val_logits, val_labels = logits_for(model, DataLoader(Subset(base, va), batch_size=64))
+    temperature = round(float(fit_temperature(val_logits, val_labels)), 4)
+    test_logits, test_labels = logits_for(model, DataLoader(Subset(base, te), batch_size=64))
+    nll_raw, nll_cal = _nll(test_logits, test_labels, 1.0), _nll(test_logits, test_labels, temperature)
+    print(f"temperature={temperature}  test NLL {nll_raw:.4f} -> {nll_cal:.4f}", flush=True)
     model.eval()
     torch.save(model.state_dict(), os.path.join(a.out, "vision_model.pt"))
     dummy = torch.randn(1, 3, a.img, a.img)
@@ -164,6 +206,12 @@ def main():
     meta = {"classes": classes, "img_size": a.img, "mean": MEAN, "std": STD, "arch": "mobilenetv3_large_100",
             "mode": a.mode, "val_acc": best, "test_accuracy": rep["accuracy"], "test_report": rep,
             "confusion_matrix": cm, "splits": {"train": len(tr), "val": len(va), "test": len(te)},
+            "temperature": temperature, "calibrated": True,
+            "val_nll_raw": round(_nll(val_logits, val_labels, 1.0), 4),
+            "val_nll_calibrated": round(_nll(val_logits, val_labels, temperature), 4),
+            "test_nll_raw": round(nll_raw, 4), "test_nll_calibrated": round(nll_cal, 4),
+            "macro_f1": round(float(rep["macro avg"]["f1-score"]), 4),
+            "per_class_recall": {c: round(float(rep[c]["recall"]), 4) for c in classes},
             "train_seconds": round(time.time() - t0)}
     json.dump(meta, open(os.path.join(a.out, "vision_meta.json"), "w"), indent=1)
     print(f"Saved to {a.out}  test_acc={rep['accuracy']:.4f}  ({time.time()-t0:.0f}s)", flush=True)

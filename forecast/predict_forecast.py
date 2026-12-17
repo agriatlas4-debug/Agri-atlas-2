@@ -9,7 +9,18 @@ sensor that looks faulty.
 import json, os, sys
 import numpy as np, pandas as pd, joblib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from features import forecast_features, nowcast_features, anomaly_signals, ANOM_SENSORS, TARGETS, HORIZONS
+from features import forecast_features, nowcast_features, anomaly_signals, ANOM_SENSORS, TARGETS, HORIZONS, WARMUP
+
+# A residual-only accusation must hold for this many consecutive samples
+# (3 x 5 min = 15 min); one noisy point is not a broken sensor.
+PERSIST_ROWS = 3
+PERSIST_METRICS = ("res", "res12")
+
+
+def sustained(series, threshold, rows=PERSIST_ROWS):
+    """True when the signal stayed above the threshold for the last `rows` samples."""
+    tail = series.tail(rows)
+    return len(tail) >= rows and bool((tail > threshold).all())
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUNDLE = os.environ.get("AGRI_FORECAST_BUNDLE", os.path.join(HERE, "..", "models", "forecast", "forecast_bundle.joblib"))
@@ -36,11 +47,22 @@ class Forecaster:
         if len(h) < 13:
             return {"ok": False, "error": f"need at least 1 hour of 5-minute history, have {len(h)} rows"}
         last = h.iloc[-1]; stage = int(last["stage"])
-        X = forecast_features(h)[self.cols].iloc[[-1]]
+        limited_history = len(h) < WARMUP
         fc = {t: {"now": round(float(last[t]), 2)} for t in TARGETS}
-        for t in TARGETS:
-            for hn in HORIZONS:
-                fc[t][hn] = round(float(last[t] + self.fc[f"{t}_{hn}"].predict(X)[0]), 2)
+        if limited_history:
+            # Fewer than WARMUP (3 h) rows: the rolling windows the models were
+            # trained on do not exist yet, so show persistence instead of
+            # pretending the 1 h / 3 h extrapolation is a real forecast.
+            for t in TARGETS:
+                for hn in HORIZONS:
+                    fc[t][hn] = fc[t]["now"]
+            method = "persistence"
+        else:
+            X = forecast_features(h)[self.cols].iloc[[-1]]
+            for t in TARGETS:
+                for hn in HORIZONS:
+                    fc[t][hn] = round(float(last[t] + self.fc[f"{t}_{hn}"].predict(X)[0]), 2)
+            method = "model"
 
         warnings = []
         def warn(level, msg, action): warnings.append({"level": level, "message": msg, "action": action})
@@ -77,16 +99,34 @@ class Forecaster:
             for s in ANOM_SENSORS:
                 sig[f"{s}_jump"] = 0.0
         row = sig.iloc[-1]; faults = []
+
+        def is_sustained(sensor, metric):
+            col = f"{sensor}_{metric}"
+            thr = self.thr.get(col)
+            if thr is None:
+                return False
+            return sustained(sig[col], thr)
+
         # a faulty sensor also skews the nowcasts of its neighbours, so when several sensors only fail the
         # residual tests, blame the one with the largest residual relative to its threshold
         res_ratio = {s: max(row[f"{s}_res"] / self.thr[f"{s}_res"], row[f"{s}_res12"] / self.thr[f"{s}_res12"]) for s in ANOM_SENSORS}
         own = {s: any(row[f"{s}_{k}"] > self.thr[f"{s}_{k}"] for k in ("jump", "flat", "missing")) for s in ANOM_SENSORS}
-        res_only = [s for s in ANOM_SENSORS if res_ratio[s] > 1 and not own[s]]
+        res_hits = {s: [m for m in PERSIST_METRICS if is_sustained(s, m)] for s in ANOM_SENSORS}
+        res_only = [s for s in ANOM_SENSORS if res_hits[s] and not own[s]]
         keep = set(s for s in ANOM_SENSORS if own[s])
         if res_only and not keep:
             keep.add(max(res_only, key=res_ratio.get))
         for s in ANOM_SENSORS:
-            reasons = [FAULT_TEXT[k.split("_", 1)[1]] for k in self.thr if k.startswith(s + "_") and row[k] > self.thr[k]]
+            reasons = []
+            for k in self.thr:
+                if not k.startswith(s + "_"):
+                    continue
+                metric = k.split("_", 1)[1]
+                if metric in PERSIST_METRICS:
+                    if metric in res_hits[s]:
+                        reasons.append(FAULT_TEXT[metric])
+                elif row[k] > self.thr[k]:
+                    reasons.append(FAULT_TEXT[metric])
             if reasons and s in keep:
                 faults.append({"sensor": s, "label": LABEL.get(s, s), "reasons": reasons,
                                "expected": round(float(nc[s].iloc[-1]), 2), "reading": None if pd.isna(last[s]) else round(float(last[s]), 2)})
@@ -94,7 +134,8 @@ class Forecaster:
         if len(faults) >= 3:
             faults = [{"sensor": "system", "label": "Several sensors", "reasons": ["changed abruptly at the same time"],
                        "expected": None, "reading": ", ".join(f["label"] for f in faults)}]
-        return {"ok": True, "ts": str(last["ts"]), "stage": stage, "forecast": fc, "warnings": warnings, "sensor_faults": faults}
+        return {"ok": True, "ts": str(last["ts"]), "stage": stage, "forecast": fc, "warnings": warnings,
+                "sensor_faults": faults, "method": method, "limited_history": limited_history}
 
 
 if __name__ == "__main__":

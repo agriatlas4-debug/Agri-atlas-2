@@ -79,7 +79,18 @@ def test_uploaded_photo_is_classified_through_the_model_registry(client, runtime
     class FakeClassifier:
         def predict(self, image):
             assert image.read() == b"\xff\xd8photo\xff\xd9"
-            return {"label": "healthy", "top": "healthy", "confidence": 0.99, "probs": {}, "advice": ""}
+            return {
+                "label": "healthy",
+                "top": "healthy",
+                "confidence": 0.99,
+                "probs": {"healthy": 0.99, "early_blight": 0.01},
+                "advice": "",
+                "top2": [{"label": "healthy", "prob": 0.99}, {"label": "early_blight", "prob": 0.01}],
+                "quality": {"ok": True, "reasons": []},
+                "uncertain_reason": None,
+                "calibrated": False,
+                "method": "tta",
+            }
 
     monkeypatch.setattr(runtime.models, "classifier", lambda: FakeClassifier())
     response = client.post(
@@ -88,7 +99,12 @@ def test_uploaded_photo_is_classified_through_the_model_registry(client, runtime
         headers={"Content-Type": "image/jpeg"},
     )
     assert response.status_code == 200
-    assert response.get_json()["label"] == "healthy"
+    body = response.get_json()
+    assert body["label"] == "healthy"
+    assert body["top2"][0] == {"label": "healthy", "prob": 0.99}
+    assert body["quality"] == {"ok": True, "reasons": []}
+    assert body["method"] == "tta"
+    assert body["calibrated"] is False
 
 
 def test_result_rejects_bad_label_confidence_probs_and_advice(client):

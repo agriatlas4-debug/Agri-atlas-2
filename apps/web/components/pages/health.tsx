@@ -1,9 +1,10 @@
 "use client";
 
 /* ==========================================================================
-   Page: Camera & plant health — live camera, AI photo check and field
-   assessment. Visual signs are always combined with the soil reading;
-   wilting alone is never treated as a diagnosis.
+   Page: Camera & plant health — verdict first, then the evidence (live camera
+   and AI photo check), then the field check and its log, then the reference
+   signs of a healthy Kinigi plant. Visual signs are always combined with the
+   soil reading; wilting alone is never treated as a diagnosis.
    ========================================================================== */
 
 import type { Level } from "@agri/contracts";
@@ -162,43 +163,11 @@ export function HealthPage() {
   return (
     <>
       <DiseaseRiskBand />
-      <div className="grid g-main">
+      <div className="grid g-main items-start">
         <CamCard />
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Icon name="leaf" size={18} /> What a healthy Kinigi plant looks like
-            </CardTitle>
-          </CardHeader>
-          <div className="list small">
-            <div className="row">
-              <div className="grow">
-                <b>Stem</b>: upright, firm and green; branches support the canopy.
-              </div>
-            </div>
-            <div className="row">
-              <div className="grow">
-                <b>Leaves</b>: green, open and firm, not limp or rolled.
-              </div>
-            </div>
-            <div className="row">
-              <div className="grow">
-                <b>Canopy</b>: reasonably full and actively growing.
-              </div>
-            </div>
-            <div className="row">
-              <div className="grow">
-                <b>Tubers</b>: firm, normally shaped, no soft rot, shrivelling or cracking.
-              </div>
-            </div>
-          </div>
-          <div className="note mt-2.5">
-            Healthy means good turgidity, green leaves and upright growth.
-          </div>
-        </Card>
+        <PhotoCard showRequest={false} />
       </div>
-      <PhotoCard />
-      <div className="grid g-main">
+      <div className="grid g-main items-start">
         <Card>
           <CardHeader>
             <CardTitle>Field check</CardTitle>
@@ -207,121 +176,12 @@ export function HealthPage() {
           <p className="small muted" style={{ margin: 0 }}>
             Record what you see on the plants and combine it with the live soil reading.
           </p>
-          <div className="mt-3">
-            <Button variant="primary" id="openFieldCheck" type="button" onClick={() => setCheckOpen(true)}>
-              <Icon name="check" size={16} /> Open field check
-            </Button>
+          <div id="soilNow" className="mt-3">
+            <SoilNow />
           </div>
-        </Card>
-        <Sheet open={checkOpen} onOpenChange={setCheckOpen}>
-          <SheetContent>
-            <SheetHeader>
-              <SheetTitle>Field check</SheetTitle>
-              <SheetDescription>Tick what you see on the plants, then assess against the live soil reading.</SheetDescription>
-            </SheetHeader>
-            <SheetBody>
-              <form
-                id="checkForm"
-                className="grid"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (runAssess()) setCheckOpen(false);
-                }}
-              >
-                <div className="small" style={{ fontWeight: 700, color: "var(--good)" }}>
-                  Healthy
-                </div>
-                <Sign
-                  id="healthy"
-                  title="Upright, firm, green"
-                  detail="Leaves open and firm, canopy growing"
-                  checked={signs.includes("healthy")}
-                  onToggle={() => toggle("healthy")}
-                />
-                <div className="small" style={{ fontWeight: 700, color: "var(--warn)", marginTop: 4 }}>
-                  Early signs
-                </div>
-                <Sign
-                  id="droop"
-                  title="Slight drooping"
-                  detail="Still green, but leaves lose firmness and hang slightly, often in the heat of the day"
-                  checked={signs.includes("droop")}
-                  onToggle={() => toggle("droop")}
-                />
-                <Sign
-                  id="curl"
-                  title="Leaf curling or rolling"
-                  detail="Plant still green, no yellowing; the plant is cutting leaf area to save water"
-                  checked={signs.includes("curl")}
-                  onToggle={() => toggle("curl")}
-                />
-                <div className="small" style={{ fontWeight: 700, color: "var(--crit)", marginTop: 4 }}>
-                  Advanced signs
-                </div>
-                <Sign
-                  id="wilt"
-                  title="Severe wilting"
-                  detail="Leaves and stems hang markedly downward"
-                  checked={signs.includes("wilt")}
-                  onToggle={() => toggle("wilt")}
-                />
-                <Sign
-                  id="scorch"
-                  title="Browning or leaf scorch"
-                  detail="Brown, dry leaf margins and leaves"
-                  checked={signs.includes("scorch")}
-                  onToggle={() => toggle("scorch")}
-                />
-                <Sign
-                  id="stunt"
-                  title="Stunted growth"
-                  detail="Reduced leaf expansion, slower overall growth"
-                  checked={signs.includes("stunt")}
-                  onToggle={() => toggle("stunt")}
-                />
-                <label className="f">
-                  Does the plant recover after watering or rain?
-                  <Select value={recover} onValueChange={setRecover}>
-                    <SelectTrigger aria-label="Does the plant recover after watering or rain?" icon={Droplets}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="untested">Not checked yet</SelectItem>
-                      <SelectItem value="yes">Yes, it firms up</SelectItem>
-                      <SelectItem value="no">No, it stays wilted</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="f">
-                  Notes{" "}
-                  <Input
-                    id="check-note"
-                    name="note"
-                    icon={StickyNote}
-                    placeholder="Row, plant count, anything unusual"
-                    value={note}
-                    aria-invalid={Boolean(noteError)}
-                    aria-describedby={noteError ? "check-note-error" : undefined}
-                    onChange={(event) => {
-                      setNote(event.target.value);
-                      setNoteError("");
-                    }}
-                  />
-                  <FieldError id="check-note-error">{noteError}</FieldError>
-                </label>
-              </form>
-            </SheetBody>
-            <SheetFooter>
-              <Button variant="primary" id="assessBtn" type="submit" form="checkForm">
-                <Icon name="check" size={16} /> Assess plant
-              </Button>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
-        <div className="grid content-start">
           <div id="assessOut">
             {result ? (
-              <div className={`result ${result.level}`}>
+              <div className={`result ${result.level} mt-3`}>
                 <h3>{result.result}</h3>
                 <p className="small" style={{ margin: 0 }}>
                   {result.text}
@@ -332,48 +192,176 @@ export function HealthPage() {
                 </p>
               </div>
             ) : (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Assessment</CardTitle>
-                </CardHeader>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Tick the signs you see and press Assess plant. The result combines your observations with the live
-                  soil-moisture reading, because wilting alone is not a diagnosis.
-                </p>
-                <div id="soilNow" className="mt-3">
-                  <SoilNow />
-                </div>
-              </Card>
+              <p className="small muted mt-3 mb-0">
+                Tick the signs you see and press Assess plant. The result combines your observations with the live
+                soil-moisture reading, because wilting alone is not a diagnosis.
+              </p>
             )}
           </div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Field assessment log</CardTitle>
-            </CardHeader>
-            {inspections.length ? (
-              <div className="list">
-                {inspections.slice(0, 8).map((i) => (
-                  <div key={i.id} className="row">
-                    <Badge tone={badgeTone(i.level)}>{i.result}</Badge>
-                    <div className="grow small">
-                      {i.signs || "No signs ticked"}
-                      {i.note ? (
-                        <>
-                          <br />
-                          <span className="muted">{i.note}</span>
-                        </>
-                      ) : null}
-                    </div>
-                    <div className="tiny muted">{dt(i.t)}</div>
+          <div className="mt-3">
+            <Button variant="primary" id="openFieldCheck" type="button" onClick={() => setCheckOpen(true)}>
+              <Icon name="check" size={16} /> Open field check
+            </Button>
+          </div>
+          <Sheet open={checkOpen} onOpenChange={setCheckOpen}>
+            <SheetContent>
+              <SheetHeader>
+                <SheetTitle>Field check</SheetTitle>
+                <SheetDescription>Tick what you see on the plants, then assess against the live soil reading.</SheetDescription>
+              </SheetHeader>
+              <SheetBody>
+                <form
+                  id="checkForm"
+                  className="grid"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (runAssess()) setCheckOpen(false);
+                  }}
+                >
+                  <div className="small" style={{ fontWeight: 700, color: "var(--good)" }}>
+                    Healthy
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="small muted">No field assessments yet. Field-check entries are saved on the farm server.</div>
-            )}
-          </Card>
-        </div>
+                  <Sign
+                    id="healthy"
+                    title="Upright, firm, green"
+                    detail="Leaves open and firm, canopy growing"
+                    checked={signs.includes("healthy")}
+                    onToggle={() => toggle("healthy")}
+                  />
+                  <div className="small" style={{ fontWeight: 700, color: "var(--warn)", marginTop: 4 }}>
+                    Early signs
+                  </div>
+                  <Sign
+                    id="droop"
+                    title="Slight drooping"
+                    detail="Still green, but leaves lose firmness and hang slightly, often in the heat of the day"
+                    checked={signs.includes("droop")}
+                    onToggle={() => toggle("droop")}
+                  />
+                  <Sign
+                    id="curl"
+                    title="Leaf curling or rolling"
+                    detail="Plant still green, no yellowing; the plant is cutting leaf area to save water"
+                    checked={signs.includes("curl")}
+                    onToggle={() => toggle("curl")}
+                  />
+                  <div className="small" style={{ fontWeight: 700, color: "var(--crit)", marginTop: 4 }}>
+                    Advanced signs
+                  </div>
+                  <Sign
+                    id="wilt"
+                    title="Severe wilting"
+                    detail="Leaves and stems hang markedly downward"
+                    checked={signs.includes("wilt")}
+                    onToggle={() => toggle("wilt")}
+                  />
+                  <Sign
+                    id="scorch"
+                    title="Browning or leaf scorch"
+                    detail="Brown, dry leaf margins and leaves"
+                    checked={signs.includes("scorch")}
+                    onToggle={() => toggle("scorch")}
+                  />
+                  <Sign
+                    id="stunt"
+                    title="Stunted growth"
+                    detail="Reduced leaf expansion, slower overall growth"
+                    checked={signs.includes("stunt")}
+                    onToggle={() => toggle("stunt")}
+                  />
+                  <label className="f">
+                    Does the plant recover after watering or rain?
+                    <Select value={recover} onValueChange={setRecover}>
+                      <SelectTrigger aria-label="Does the plant recover after watering or rain?" icon={Droplets}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="untested">Not checked yet</SelectItem>
+                        <SelectItem value="yes">Yes, it firms up</SelectItem>
+                        <SelectItem value="no">No, it stays wilted</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </label>
+                  <label className="f">
+                    Notes{" "}
+                    <Input
+                      id="check-note"
+                      name="note"
+                      icon={StickyNote}
+                      placeholder="Row, plant count, anything unusual"
+                      value={note}
+                      aria-invalid={Boolean(noteError)}
+                      aria-describedby={noteError ? "check-note-error" : undefined}
+                      onChange={(event) => {
+                        setNote(event.target.value);
+                        setNoteError("");
+                      }}
+                    />
+                    <FieldError id="check-note-error">{noteError}</FieldError>
+                  </label>
+                </form>
+              </SheetBody>
+              <SheetFooter>
+                <Button variant="primary" id="assessBtn" type="submit" form="checkForm">
+                  <Icon name="check" size={16} /> Assess plant
+                </Button>
+              </SheetFooter>
+            </SheetContent>
+          </Sheet>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Field assessment log</CardTitle>
+            <CardActions className="tiny muted">
+              {inspections.length ? `${inspections.length} recorded` : ""}
+            </CardActions>
+          </CardHeader>
+          {inspections.length ? (
+            <div className="list">
+              {inspections.slice(0, 8).map((i) => (
+                <div key={i.id} className="row">
+                  <Badge tone={badgeTone(i.level)}>{i.result}</Badge>
+                  <div className="grow small">
+                    {i.signs || "No signs ticked"}
+                    {i.note ? (
+                      <>
+                        <br />
+                        <span className="muted">{i.note}</span>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="tiny muted">{dt(i.t)}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="small muted">No field assessments yet. Field-check entries are saved on the farm server.</div>
+          )}
+        </Card>
       </div>
+      <section className="note health-ref" aria-label="What a healthy Kinigi plant looks like">
+        <div className="health-ref-head">
+          <Icon name="leaf" size={16} /> What a healthy Kinigi plant looks like
+        </div>
+        <dl className="ref-list">
+          <div>
+            <dt>Stem</dt>
+            <dd>Upright, firm and green; branches support the canopy.</dd>
+          </div>
+          <div>
+            <dt>Leaves</dt>
+            <dd>Green, open and firm, not limp or rolled.</dd>
+          </div>
+          <div>
+            <dt>Canopy</dt>
+            <dd>Reasonably full and actively growing.</dd>
+          </div>
+          <div>
+            <dt>Tubers</dt>
+            <dd>Firm, normally shaped, no soft rot, shrivelling or cracking.</dd>
+          </div>
+        </dl>
+      </section>
     </>
   );
 }

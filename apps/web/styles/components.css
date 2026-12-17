@@ -536,6 +536,100 @@ label.f {
   font-size: 17px;
 }
 
+/* ranked probabilities under a photo result (top-1 + runner-up) */
+.probs {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.prob {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.prob.lead {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.prob-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+.pbar {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  overflow: hidden;
+}
+
+.result.good .pbar {
+  color: var(--good);
+}
+
+.result.warn .pbar {
+  color: var(--warn);
+}
+
+.result.crit .pbar {
+  color: var(--crit);
+}
+
+.result.info .pbar {
+  color: var(--info);
+}
+
+.pbar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: .7;
+}
+
+.prob.lead .pbar > i {
+  opacity: 1;
+}
+
+/* healthy-plant reference strip on /health */
+.health-ref {
+  display: block;
+}
+
+.health-ref-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.ref-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px 20px;
+  margin: 10px 0 0;
+}
+
+.ref-list dt {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.ref-list dd {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
 .code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;

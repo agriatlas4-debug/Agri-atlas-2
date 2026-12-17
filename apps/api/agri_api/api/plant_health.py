@@ -69,6 +69,8 @@ def plant_health() -> Any:
                 "error": forecast_error,
                 "warnings": (forecast or {}).get("warnings", []),
                 "sensor_faults": (forecast or {}).get("sensor_faults", []),
+                "method": (forecast or {}).get("method", "model" if forecast is not None else None),
+                "limited_history": bool((forecast or {}).get("limited_history", False)),
             },
             "vision": None
             if not vision

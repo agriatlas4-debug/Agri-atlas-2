@@ -147,6 +147,8 @@ def test_plant_health_fuses_visible_disease_with_humid_forecast(client, runtime,
 
     body = client.get("/api/plant-health").get_json()
     assert body["forecast"]["available"] is True
+    assert body["forecast"]["method"] == "model"
+    assert body["forecast"]["limited_history"] is False
     assert body["risk"]["level"] == "high"
     assert body["risk"]["horizons"]["1h"]["rh"] == 92.0
     assert body["detected"] is True
@@ -163,6 +165,23 @@ def test_plant_health_flags_dry_forecast_as_low_risk(client, runtime, ingest, mo
     assert body["risk"]["level"] == "low"
     assert body["detected"] is False
     assert "do not favour" in body["advice"]
+
+
+def test_plant_health_reports_persistence_while_warming_up(client, runtime, ingest, monkeypatch):
+    class HoldingForecaster(FakeForecaster):
+        def run(self, history):
+            result = super().run(history)
+            result.update({"method": "persistence", "limited_history": True})
+            return result
+
+    monkeypatch.setattr(runtime.models, "forecaster", lambda: HoldingForecaster(92.0, 18.0))
+    for stamp in frames(13):
+        ingest(readings=SETTING, ts=stamp)
+
+    body = client.get("/api/plant-health").get_json()
+    assert body["forecast"]["available"] is True
+    assert body["forecast"]["method"] == "persistence"
+    assert body["forecast"]["limited_history"] is True
 
 
 def test_plant_health_forecast_only_when_no_photo(client, runtime, ingest, monkeypatch):
