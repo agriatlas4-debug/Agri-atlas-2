@@ -1,6 +1,7 @@
 # Version control and local environments
 .git
 .github
+.vscode
 .venv
 venv
 
@@ -10,14 +11,24 @@ venv
 .pytest_cache
 .ruff_cache
 
-# Node workspace: the dashboard is deployed to Vercel, not shipped here
+# Node workspace: the dashboard source IS needed for the web-build stage of
+# the Dockerfile, but its installed dependencies and build artifacts are not.
 node_modules
 **/node_modules
 .pnpm-store
 .turbo
-packages
-apps/web
-pnpm-lock.yaml
+**/.turbo
+apps/web/.next
+apps/web/out
+
+# Fresh static export comes from the web-build stage; never from the checkout.
+apps/api/static_build
+
+# Secrets and pitches stay out of the build context
+.env
+.env.*
+!.env.example
+*.pptx
 
 # Tests, one-off scripts and training scratch
 apps/api/tests

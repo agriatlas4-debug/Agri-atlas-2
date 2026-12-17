@@ -22,7 +22,7 @@ Two trained models, a Raspberry Pi edge agent and the server that run them behin
 | precision | 1.00 | 0.88 | 1.00 |
 | recall | 0.99 | 1.00 | 0.99 |
 
-Confusion matrix (rows = truth): early `[149, 1, 0]`, healthy `[0, 23, 0]`, late `[0, 2, 148]`. The three errors all predicted "healthy" for a diseased leaf. Below 60% confidence the model answers "uncertain" and asks for a better photo.
+Confusion matrix (rows = truth): early `[149, 1, 0]`, healthy `[0, 23, 0]`, late `[0, 2, 148]`. The three errors all predicted "healthy" for a diseased leaf. At runtime the classifier averages several crops and mirror images (TTA), rejects dark, flat, blurry or leaf-less frames with a "retake" answer, and reports the ranked top two classes. It answers "uncertain" below 60% confidence or when the top two classes are within 15 points. The deployed bundle predates temperature calibration, so it still reports raw softmax scores; retraining fits a temperature on the validation split, stores it in `vision_meta.json` and reports calibrated NLL plus macro-F1 and per-class recall.
 
 **Forecaster** (`models/forecast/forecast_metrics.json`), held-out season 5. MAE is in the sensor's unit; "skill" is error reduction versus assuming no change:
 
@@ -33,7 +33,7 @@ Confusion matrix (rows = truth): early `[149, 1, 0]`, healthy `[0, 23, 0]`, late
 | Air temp (°C) | 0.19 | 83% | 0.38 | 88% |
 | Humidity (%) | 0.86 | 63% | 1.42 | 77% |
 
-**Fault detector**: dropout 12/12, stuck 9/9, spike 13/13, drift 11/11; point precision 0.70, recall 0.76; 0.51 false alarms per day on clean data.
+**Fault detector**: dropout 12/12, stuck 9/9, spike 13/13, drift 11/11; point precision 0.70, recall 0.76; 0.51 false alarms per day on clean data. At runtime, residual-only accusations (drift / disagrees with neighbours) must stay over threshold for 3 consecutive samples (15 min) before a sensor is named, so a single noisy point does not raise an alarm.
 
 ## Project layout
 
@@ -52,7 +52,7 @@ pi/camera.py                  CSI/USB capture used by the agent for photo checks
 apps/api/                     Flask API: ingest, rules, SQLite/PostgreSQL + CSV log, SSE, forecast, vision, records
 apps/api/data/                SQLite runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
 apps/api/scripts/             one-off tools (SQLite → PostgreSQL copy)
-apps/web/                     Next.js dashboard (static export for the Pi, normal build for Vercel)
+apps/web/                     Next.js dashboard (static export for Railway/Pi, normal build for Vercel)
 packages/contracts/           shared TypeScript wire contract
 data/                         training/capture scratch (setup_data.sh, vision/, forecast/, pi/capture_dataset.py)
 models/                       trained models (ready to use)
@@ -94,9 +94,12 @@ of the app is farming/greenhouse only.
 The pages are React components in `apps/web/components/pages/`, one route per
 directory under `apps/web/app/`, and the wire types come from
 `@agri/contracts`. `pnpm build:web` makes a normal Next build (`.next`) for
-Vercel; `pnpm build:web:static` exports the site to `apps/web/out`, which is
-copied to `apps/api/static_build` so Flask serves the dashboard on the same port
-as the API (the Pi has no Node runtime).
+Vercel; `pnpm build:web:static` exports the site to `apps/web/out`. The Railway
+`Dockerfile` builds that export in a Node stage and copies it to
+`apps/api/static_build`, so the same Flask container serves the dashboard at `/`
+and the API under `/api/*` on one origin (no CORS or cross-site cookies). On
+the Pi, copy `apps/web/out` to `apps/api/static_build` manually so Flask serves
+the dashboard on the same port as the API (the Pi has no Node runtime).
 
 ## Accounts and access
 
@@ -212,19 +215,24 @@ python pi/agent.py
 # periodic photo check:          AGRI_VISION_SECONDS=3600
 ```
 
-### Hosted (Vercel + Railway)
+### Hosted (Railway)
 
-`Dockerfile`, `railway.json` and `.dockerignore` deploy the API to Railway;
-the dashboard builds on Vercel with `pnpm build:web`. Railway needs the Postgres
-plugin (`AGRI_DATABASE_URL`) because the container filesystem is ephemeral.
-Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
+`Dockerfile`, `railway.json` and `.dockerignore` deploy the API and dashboard
+together to Railway. The image's Node stage runs `pnpm build:web:static` and
+the Python stage copies the export to `apps/api/static_build`, so Flask serves
+the dashboard at `/` on the same domain as the API — one service, no Vercel
+needed. Railway needs the Postgres plugin (`AGRI_DATABASE_URL`) because the
+container filesystem is ephemeral. Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
 
 `AGRI_POST_SECONDS` overrides the sampling interval; otherwise the agent follows
 the `interval_s` the API sends (default `AGRI_LOG_SECONDS`, 300). When
 `AGRI_INGEST_TOKEN` is unset the API only accepts ingest from loopback, so apublic deployment cannot be written to anonymously.
 
 Forecasts need at least 1 hour of logged data (13 samples at 5-minute
-intervals); 12 hours gives the fault detector full context. Channels the
+intervals). Between 1 and 3 hours the endpoint holds the current values
+(`method: "persistence"`, `limited_history: true`) and the dashboard says it is
+warming up; the LightGBM 1 h / 3 h forecast starts once the 3-hour warm-up
+window is full. 12 hours gives the fault detector full context. Channels the
 hardware cannot read are reported as `null` and shown as "No data" — there is no
 simulator, so a value on screen is a measured value.
 
@@ -334,6 +342,9 @@ pip install -r requirements-train.txt
 # photo model: same command for your Kinigi water-stress photos
 python vision/train_vision.py --data data/images --out models/vision
 python vision/train_vision.py --data data/kinigi_images --out models/vision --mode finetune --epochs 25   # GPU
+
+# prints the per-class report, macro-F1, per-class recall and the fitted temperature;
+# vision_meta.json stores them (temperature + calibrated flag are picked up by the runtime)
 
 # forecaster on real logs (take apps/api/data/sensor_log.csv from the API host; needs 3+ seasons
 # or blocks in the 'greenhouse' column for the train/val/test split)
