@@ -212,7 +212,7 @@ export function SmsSettings() {
             </SheetDescription>
           </SheetHeader>
           <SheetBody>
-            <form id="smsRecipientForm" className="grid g-3" noValidate onSubmit={(event) => void submit(event)}>
+            <form id="smsRecipientForm" className="grid grid-cols-1 gap-3" noValidate onSubmit={(event) => void submit(event)}>
               <label className="f">
                 Name{" "}
                 <Input

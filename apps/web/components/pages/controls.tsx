@@ -886,7 +886,7 @@ export function ControlsPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3">
                   <label className="f">
                     Sensor
                     <Select
@@ -947,7 +947,7 @@ export function ControlsPage() {
                     Every stage needs a value from {draftLimits?.[0]} to {draftLimits?.[1]}
                     {draftUnit ? ` ${draftUnit}` : ""}. The rule reads the threshold for the current stage only.
                   </p>
-                  <div className="mt-2 grid grid-cols-2 gap-2.5">
+                  <div className="mt-2 grid grid-cols-1 gap-3">
                     {STAGES.map((item) => {
                       const key = String(item.id) as RuleThresholdKey;
                       const field = `threshold${item.id}` as ThresholdField;

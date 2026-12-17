@@ -210,7 +210,7 @@ export function EmailSettings() {
             </SheetDescription>
           </SheetHeader>
           <SheetBody>
-            <form id="emailRecipientForm" className="grid g-3" noValidate onSubmit={(event) => void submit(event)}>
+            <form id="emailRecipientForm" className="grid grid-cols-1 gap-3" noValidate onSubmit={(event) => void submit(event)}>
               <label className="f">
                 Name{" "}
                 <Input

@@ -138,7 +138,7 @@ export function SettingsPage() {
             <SheetDescription>Farm identity and the crop clock. Changes save as you edit.</SheetDescription>
           </SheetHeader>
           <SheetBody>
-        <form id="setForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
+        <form id="setForm" className="grid grid-cols-1 gap-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Farm or block name{" "}
             <Input
@@ -269,7 +269,7 @@ export function SettingsPage() {
             <SheetDescription>How this dashboard receives readings from the Pi. Changes save as you edit.</SheetDescription>
           </SheetHeader>
           <SheetBody>
-        <form id="srcForm" className="grid g-3" onSubmit={(event) => event.preventDefault()}>
+        <form id="srcForm" className="grid grid-cols-1 gap-3" onSubmit={(event) => event.preventDefault()}>
           <label className="f">
             Source{" "}
             <Select name="source" defaultValue="http">
