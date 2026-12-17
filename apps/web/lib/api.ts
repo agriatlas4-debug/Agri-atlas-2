@@ -17,6 +17,9 @@ import {
   type Inspection,
   type PlantHealthResponse,
   type Readings,
+  type SmsMessage,
+  type SmsOverview,
+  type SmsRecipient,
   type StockItem,
   type TeamUser,
   type VisionRecord,
@@ -243,6 +246,23 @@ export const ackAllAlerts = () =>
 
 export const clearAlerts = () =>
   request<{ ok: boolean; deleted: number }>(API.alerts, { method: "DELETE" });
+
+/* --------------------------------------------------------------- SMS / OpenSMS */
+
+export const fetchSmsOverview = (limit = 20) =>
+  request<SmsOverview>(`${API.sms}?limit=${encodeURIComponent(limit)}`);
+
+export const createSmsRecipient = (data: { name: string; phone: string; active?: boolean }) =>
+  request<SmsRecipient>(API.smsRecipients, jsonBody(data));
+
+export const updateSmsRecipient = (id: number, patch: Partial<Pick<SmsRecipient, "name" | "phone" | "active">>) =>
+  request<SmsRecipient>(`${API.smsRecipients}/${id}`, { ...jsonBody(patch), method: "PATCH" });
+
+export const deleteSmsRecipient = (id: number) =>
+  request<{ ok: boolean; id: number }>(`${API.smsRecipients}/${id}`, { method: "DELETE" });
+
+export const sendSmsTest = (recipient_id: number) =>
+  request<{ ok: boolean; message: SmsMessage }>(API.smsTest, jsonBody({ recipient_id }));
 
 export const fetchInspections = () => request<Inspection[]>(API.inspections);
 

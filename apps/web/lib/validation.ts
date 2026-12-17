@@ -10,6 +10,8 @@ export type Errors<T extends string> = Partial<Record<T, string | null>>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME = /^[A-Za-z0-9._-]{3,24}$/;
+// E.164: leading +, then 7–15 digits. OpenSMS rejects national-format numbers.
+const PHONE = /^\+[1-9]\d{6,14}$/;
 
 export function text(value: FormDataEntryValue | string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
@@ -31,6 +33,14 @@ export function emailError(value: FormDataEntryValue | string | null | undefined
   if (!clean) return required ? "Email is required." : null;
   if (clean.length > 190) return "Email must be 190 characters or fewer.";
   if (!EMAIL.test(clean)) return "Enter a valid email address.";
+  return null;
+}
+
+export function phoneError(value: FormDataEntryValue | string | null | undefined): string | null {
+  const clean = text(value);
+  if (!clean) return "Phone number is required.";
+  if (clean.length > 20) return "Phone number must be 20 characters or fewer.";
+  if (!PHONE.test(clean)) return "Use international format, e.g. +250788123456.";
   return null;
 }
 

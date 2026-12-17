@@ -5,7 +5,7 @@ from typing import Any
 
 from flask import Blueprint, current_app, jsonify
 
-from ..context import get_runtime
+from ..context import get_runtime, get_sms
 
 bp = Blueprint("health", __name__, url_prefix="/api")
 
@@ -18,4 +18,5 @@ def health() -> Any:
         "websocket": bool(current_app.extensions.get("agri_ws")),
         "sse": True,
     }
+    payload["sms_enabled"] = get_sms().configured
     return jsonify(payload)

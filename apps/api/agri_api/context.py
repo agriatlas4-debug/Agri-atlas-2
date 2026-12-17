@@ -12,6 +12,7 @@ from .live import LiveHub
 from .services.auth import AuthService
 from .services.cloudinary_store import CloudinaryStore
 from .services.sampling import Runtime
+from .services.sms import OpenSmsClient
 from .services.store import Store
 
 
@@ -37,3 +38,7 @@ def get_hub(app: Flask | None = None) -> LiveHub:
 
 def get_cloudinary(app: Flask | None = None) -> CloudinaryStore:
     return (app or current_app).extensions["agri_cloudinary"]
+
+
+def get_sms(app: Flask | None = None) -> OpenSmsClient:
+    return (app or current_app).extensions["agri_sms"]

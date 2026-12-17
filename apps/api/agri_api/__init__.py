@@ -27,6 +27,7 @@ from .live import LiveHub
 from .services.auth import AuthService, register_auth_guards
 from .services.cloudinary_store import CloudinaryStore
 from .services.sampling import Runtime
+from .services.sms import OpenSmsClient
 from .services.store import Store
 from .web import register_static
 
@@ -76,6 +77,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool | None =
     app.extensions["agri_hub"] = hub
     app.extensions["agri_auth"] = AuthService(store, settings)
     app.extensions["agri_cloudinary"] = cloudinary
+    app.extensions["agri_sms"] = OpenSmsClient(settings)
 
     register_blueprints(app)
     register_static(app)

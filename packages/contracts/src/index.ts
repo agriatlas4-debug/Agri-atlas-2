@@ -188,6 +188,8 @@ export interface HealthStatus {
   control: { manual_enabled: boolean };
   /** Which live transports the API actually serves. */
   live?: { websocket: boolean; sse: boolean };
+  /** True when the server has an OpenSMS key configured. */
+  sms_enabled?: boolean;
 }
 
 /* ------------------------------------------------------------------ forecast */
@@ -410,6 +412,43 @@ export interface Inspection {
   note: string;
 }
 
+/* ----------------------------------------------------------------------- SMS */
+
+/** A phone that receives warning/critical alert SMS through OpenSMS. */
+export interface SmsRecipient {
+  id: number;
+  name: string;
+  /** E.164, e.g. +250788123456. */
+  phone: string;
+  active: boolean;
+  created_at: string;
+}
+
+export type SmsStatus = "pending" | "scheduled" | "sent" | "failed" | "unconfirmed";
+
+/** One queued OpenSMS job. `sent` means the phone accepted the handoff. */
+export interface SmsMessage {
+  id: number;
+  /** Epoch milliseconds. */
+  t: number;
+  recipient_id: number | null;
+  phone: string;
+  kind: "alert" | "test";
+  level: Level;
+  title: string;
+  status: SmsStatus;
+  provider_id: string | null;
+  error: string;
+  attempts: number;
+}
+
+export interface SmsOverview {
+  /** True when the server has an OpenSMS API key. The key itself is never sent. */
+  configured: boolean;
+  recipients: SmsRecipient[];
+  messages: SmsMessage[];
+}
+
 /** One persisted row from `GET /api/history` (SQLite `readings` table). */
 export type HistoryRow = Partial<Record<SensorChannel, number | null>> & {
   ts: string;
@@ -454,6 +493,9 @@ export const API = {
   users: "/api/users",
   alerts: "/api/alerts",
   alertsAckAll: "/api/alerts/ack-all",
+  sms: "/api/sms",
+  smsRecipients: "/api/sms/recipients",
+  smsTest: "/api/sms/test",
   inspections: "/api/inspections",
   reset: "/api/reset",
   authSession: "/api/auth/session",

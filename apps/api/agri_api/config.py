@@ -115,6 +115,14 @@ class Settings:
     cloudinary_api_secret: str = os.environ.get("AGRI_CLOUDINARY_API_SECRET", "").strip()
     cloudinary_folder: str = os.environ.get("AGRI_CLOUDINARY_FOLDER", "agri-atlas/vision").strip().strip("/")
 
+    # OpenSMS gateway. The key is a secret and is never exposed by /api/health;
+    # an empty key disables SMS without affecting the dashboard or alert log.
+    opensms_api_key: str = os.environ.get("AGRI_OPENSMS_API_KEY", "").strip()
+    opensms_base_url: str = (
+        os.environ.get("AGRI_OPENSMS_BASE_URL", "https://opensms.dev").strip().rstrip("/") or "https://opensms.dev"
+    )
+    sms_timeout_seconds: float = max(1.0, min(30.0, float(os.environ.get("AGRI_SMS_TIMEOUT_SECONDS", "8"))))
+
     @property
     def csv_fields(self) -> list[str]:
         return CSV_FIELDS
@@ -140,6 +148,7 @@ class Settings:
             "device_stale_seconds": self.stale_seconds,
             "password_reset_email": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
             "cloudinary_enabled": self.cloudinary_enabled,
+            "sms_enabled": bool(self.opensms_api_key),
         }
 
 

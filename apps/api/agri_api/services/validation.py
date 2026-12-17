@@ -21,7 +21,10 @@ MAX_DEVICE_LEN = 64
 MAX_META_ITEMS = 32
 MAX_TEXT_LEN = 160
 MAX_EMAIL_LEN = 190
+MAX_PHONE_LEN = 20
 _EMAIL_RE = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,190}\.[^@\s]{2,63}$")
+# OpenSMS expects E.164: a leading +, no spaces, 7–15 digits total.
+_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _QUERY_INT_RE = re.compile(r"^-?\d+$")
 
@@ -240,6 +243,14 @@ def require_email(value: Any, label: str = "Email") -> str:
     clean = require_text(value, label, MAX_EMAIL_LEN).lower()
     if not _EMAIL_RE.fullmatch(clean):
         raise ValueError(f"{label} must be a valid email address.")
+    return clean
+
+
+def require_phone(value: Any, label: str = "Phone number") -> str:
+    """Return a normalised E.164 number, or raise a user-facing error."""
+    clean = require_text(value, label, MAX_PHONE_LEN)
+    if not _PHONE_RE.fullmatch(clean):
+        raise ValueError(f"{label} must be in international format, e.g. +250788123456.")
     return clean
 
 

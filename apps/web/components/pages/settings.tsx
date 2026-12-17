@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
 import { Clock, Database, Link2, Palette, Pencil, Ruler, Sprout, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -327,6 +328,8 @@ export function SettingsPage() {
         </SheetContent>
       </Sheet>
 
+      <SmsSettings />
+
       {isAdmin ? (
         <Card>
           <CardHeader>
@@ -434,7 +437,8 @@ export function SettingsPage() {
           <CardTitle>Reset</CardTitle>
         </CardHeader>
         <p className="small muted" style={{ marginTop: 0 }}>
-          Clears alerts, stock, users, inspections and settings saved on the farm server.
+          Clears alerts, stock, users, inspections and settings saved on the farm server. SMS recipients and their
+          delivery log stay configured.
         </p>
         <ConfirmAction
           label="Reset all data"

@@ -135,7 +135,7 @@ is still unavailable; it needs a separate OAuth integration.
 
 **Forgot password.** With `AGRI_SMTP_HOST` (and `AGRI_SMTP_FROM` or
 `AGRI_SMTP_USER`) set, "Forgot password?" on the sign-in page emails a
-single-use `/reset-password/?token=…` link valid for `AGRI_RESET_TTL_MINUTES`
+single-use `/auth/reset-password/?token=…` link valid for `AGRI_RESET_TTL_MINUTES`
 (default 30). Saving the new password signs out every existing session for that
 account. Without SMTP the page reports that reset email is not configured.
 
@@ -145,6 +145,17 @@ default (`AGRI_AUTH_RATE_LIMIT`, `AGRI_AUTH_RATE_WINDOW_SECONDS`). The counters
 live in `auth_rate_limits`, so restarts and extra workers see the same state.
 Behind Railway set `AGRI_PROXY_DEPTH=1` so the real client IP is used instead of
 the proxy address.
+
+**SMS alerts.** Set `AGRI_OPENSMS_API_KEY` on the API to enable SMS through a
+paired [OpenSMS](https://opensms.dev) gateway. Administrators save E.164 phone
+numbers in **Settings → SMS notifications**; new `warn` and `crit` alerts queue
+one message per active number, while deduped alerts and `info`/`good` alerts do
+not send. Each send carries a stable `Idempotency-Key`, and the OpenSMS job id
+and status are stored in `sms_messages` for the dashboard log. `AGRI_OPENSMS_BASE_URL`
+defaults to `https://opensms.dev`; `AGRI_SMS_TIMEOUT_SECONDS` (default 8) bounds
+the network call. A missing key disables SMS without affecting in-app alerts.
+OpenSMS status `sent` means the paired phone accepted the handoff, not that the
+message was delivered to the handset.
 
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
 default) plus shadcn/ui primitives in `apps/web/components/ui/`

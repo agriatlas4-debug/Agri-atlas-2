@@ -79,6 +79,11 @@ def settings(tmp_path: Path) -> Settings:
         dashboard_url="",
         ws_enabled=False,
         smtp_host="",
+        # Pin SMS too: a developer .env with a real OpenSMS key must never
+        # make a test send an SMS.
+        opensms_api_key="",
+        opensms_base_url="https://opensms.invalid",
+        sms_timeout_seconds=1.0,
         start_workers=False,
         auth_rate_limit=10,
         auth_rate_window_seconds=900,
