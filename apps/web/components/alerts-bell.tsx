@@ -37,7 +37,7 @@ export function AlertsBell() {
     <>
       <button
         type="button"
-        className="relative inline-flex size-10 cursor-pointer items-center justify-center rounded-md text-ink-2"
+        className="relative inline-flex size-10 cursor-pointer appearance-none items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-2"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         aria-haspopup="dialog"
         aria-expanded={open}
