@@ -162,6 +162,12 @@ export const forgotPassword = (identifier: string) =>
 export const resetPassword = (token: string, password: string) =>
   request<{ ok: boolean }>(API.authResetPassword, jsonBody({ token, password }));
 
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  request<{ ok: boolean }>(API.authChangePassword, jsonBody({ currentPassword, newPassword }));
+
+export const resetUserPassword = (userId: number, newPassword: string) =>
+  request<{ ok: boolean; user_id: number }>(`${API.authUsers}/${userId}/password`, jsonBody({ newPassword }));
+
 export const fetchInvites = () => request<AuthInvite[]>(API.authInvites);
 
 export const createInvite = (data: { email: string; role: string }) =>

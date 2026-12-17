@@ -430,6 +430,165 @@ def test_landing_page_is_public_for_anonymous_visitors(anon_client):
     assert direct.headers["Location"] == "/auth/sign-in/"
 
 
+# --------------------------------------------------- change / reset password
+
+
+def _register_invited(app, admin, *, email, username, role="Field operator"):
+    created = admin.post("/api/auth/invites", json={"email": email, "role": role})
+    assert created.status_code == 201, created.get_json()
+    code = created.get_json()["code"]
+    invited = app.test_client()
+    invited.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    registered = invited.post(
+        "/api/auth/register",
+        json=_registration_payload(username=username, email=email, inviteCode=code),
+    )
+    assert registered.status_code == 201, registered.get_json()
+    invited.csrf_token = registered.get_json()["csrfToken"]
+    return invited
+
+
+def test_signed_in_user_changes_own_password_and_other_sessions_are_signed_out(client, app):
+    other = app.test_client()
+    other.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    assert (
+        other.post(
+            "/api/auth/login",
+            json={"identifier": "tester", "password": "correct-horse-battery"},
+        ).status_code
+        == 200
+    )
+    assert other.get("/api/auth/session").get_json()["authenticated"] is True
+
+    wrong = client.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "not-my-password", "newPassword": "a-brand-new-password-2026"},
+    )
+    assert wrong.status_code == 400
+    assert wrong.get_json()["error"] == "Current password is incorrect."
+
+    short = client.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "correct-horse-battery", "newPassword": "short"},
+    )
+    assert short.status_code == 400
+    assert "12 and 128" in short.get_json()["error"]
+
+    same = client.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "correct-horse-battery", "newPassword": "correct-horse-battery"},
+    )
+    assert same.status_code == 400
+    assert "different" in same.get_json()["error"]
+
+    changed = client.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "correct-horse-battery", "newPassword": "a-brand-new-password-2026"},
+    )
+    assert changed.status_code == 200
+    assert changed.get_json()["ok"] is True
+
+    # The caller stays signed in; the other session is signed out.
+    assert client.get("/api/auth/session").get_json()["authenticated"] is True
+    assert other.get("/api/auth/session").get_json()["authenticated"] is False
+
+    anon = app.test_client()
+    anon.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    old = anon.post("/api/auth/login", json={"identifier": "tester", "password": "correct-horse-battery"})
+    assert old.status_code == 401
+    new = anon.post("/api/auth/login", json={"identifier": "tester", "password": "a-brand-new-password-2026"})
+    assert new.status_code == 200
+
+
+def test_change_password_validates_input_and_requires_a_session(client, anon_client):
+    assert (
+        anon_client.post(
+            "/api/auth/change-password",
+            json={"currentPassword": "whatever-password", "newPassword": "a-long-new-password-2026"},
+        ).status_code
+        == 401
+    )
+    for payload in (
+        {"currentPassword": {"x": 1}, "newPassword": "a-long-new-password-2026"},
+        {"currentPassword": "correct-horse-battery", "newPassword": {"x": 1}},
+        {"currentPassword": "correct-horse-battery"},
+        {"currentPassword": "correct-horse-battery", "newPassword": "x" * 129},
+    ):
+        response = client.post("/api/auth/change-password", json=payload)
+        assert response.status_code == 400, payload
+
+    # Without the CSRF header the session guard rejects the write.
+    no_csrf = client.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "correct-horse-battery", "newPassword": "a-brand-new-password-2026"},
+        headers={"X-Agri-CSRF-Token": ""},
+    )
+    assert no_csrf.status_code == 403
+
+
+def test_non_admin_can_change_own_password_but_cannot_reset_others(client, app):
+    operator = _register_invited(app, client, email="op-change@example.rw", username="op.change")
+
+    changed = operator.post(
+        "/api/auth/change-password",
+        json={"currentPassword": "a-long-test-password-2026", "newPassword": "another-long-password-2026"},
+    )
+    assert changed.status_code == 200
+
+    admin_row = next(u for u in client.get("/api/users").get_json() if u["email"] == "tester@example.com")
+    forbidden = operator.post(
+        f"/api/auth/users/{admin_row['id']}/password",
+        json={"newPassword": "attacker-password-2026"},
+    )
+    assert forbidden.status_code == 403
+
+
+def test_admin_resets_team_member_password_and_revokes_their_sessions(client, anon_client, app):
+    member_client = _register_invited(app, client, email="op-reset@example.rw", username="op.reset")
+    member = next(u for u in client.get("/api/users").get_json() if u["email"] == "op-reset@example.rw")
+    assert member["has_account"] is True
+    url = f"/api/auth/users/{member['id']}/password"
+
+    assert anon_client.post(url, json={"newPassword": "a-long-new-password-2026"}).status_code == 401
+    for payload in (
+        {},
+        {"newPassword": ["not", "text"]},
+        {"newPassword": "short"},
+        {"newPassword": "x" * 129},
+    ):
+        assert client.post(url, json=payload).status_code == 400, payload
+
+    missing = client.post("/api/auth/users/999999/password", json={"newPassword": "a-long-new-password-2026"})
+    assert missing.status_code == 404
+
+    created = client.post("/api/users", json={"name": "No Login", "email": "nologin@example.rw", "role": "Viewer"})
+    assert created.status_code == 201
+    no_account = client.post(
+        f"/api/auth/users/{created.get_json()['id']}/password",
+        json={"newPassword": "a-long-new-password-2026"},
+    )
+    assert no_account.status_code == 400
+    assert "does not have a login account" in no_account.get_json()["error"].lower()
+
+    reset = client.post(url, json={"newPassword": "admin-set-password-2026"})
+    assert reset.status_code == 200
+    assert reset.get_json()["ok"] is True
+    assert member_client.get("/api/auth/session").get_json()["authenticated"] is False
+
+    fresh = app.test_client()
+    fresh.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    old = fresh.post(
+        "/api/auth/login",
+        json={"identifier": "op-reset@example.rw", "password": "a-long-test-password-2026"},
+    )
+    assert old.status_code == 401
+    new = fresh.post(
+        "/api/auth/login",
+        json={"identifier": "op-reset@example.rw", "password": "admin-set-password-2026"},
+    )
+    assert new.status_code == 200
+
+
 def test_auth_rejects_non_string_inputs(anon_client):
     bad_register = anon_client.post(
         "/api/auth/register",

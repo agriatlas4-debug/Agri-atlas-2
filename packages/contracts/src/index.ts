@@ -623,6 +623,8 @@ export const API = {
   authLogout: "/api/auth/logout",
   authForgotPassword: "/api/auth/forgot-password",
   authResetPassword: "/api/auth/reset-password",
+  authChangePassword: "/api/auth/change-password",
+  authUsers: "/api/auth/users",
   authInvites: "/api/auth/invites",
 } as const;
 

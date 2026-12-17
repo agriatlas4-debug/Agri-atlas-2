@@ -26,9 +26,20 @@ _DUMMY_PASSWORD_HASH = generate_password_hash("not-a-real-password", method="scr
 
 
 class AuthError(Exception):
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, *, throttle: bool = False):
         super().__init__(message)
         self.status = status
+        # True for a failed secret check (wrong password) that should count
+        # toward the shared login throttle.
+        self.throttle = throttle
+
+
+def _valid_new_password(value: object) -> str:
+    if not isinstance(value, str):
+        raise AuthError("Password must be text.", 400)
+    if len(value) < 12 or len(value) > 128:
+        raise AuthError("Password must be between 12 and 128 characters.", 400)
+    return value
 
 
 def _now() -> datetime:
@@ -444,6 +455,94 @@ class AuthService:
             )
             con.execute("DELETE FROM auth_sessions WHERE account_id = ?", (account_id,))
 
+    def change_password(
+        self,
+        account_id: int,
+        current_password: object,
+        new_password: object,
+        keep_session: str | None = None,
+    ) -> None:
+        """Change the signed-in account's password after verifying the current one.
+
+        Other sessions for this account are signed out; the caller's own session
+        (``keep_session``, the raw cookie value) stays valid. Outstanding reset
+        links are discarded.
+        """
+        if not isinstance(current_password, str) or not isinstance(new_password, str):
+            raise AuthError("Current and new password must be text.", 400)
+        if len(current_password) > 1024:
+            raise AuthError("Current password is incorrect.", 400, throttle=True)
+        secret = _valid_new_password(new_password)
+        with self.store.connect() as con:
+            con.lock_for_write()
+            row = con.execute(
+                "SELECT a.id, a.password_hash, u.active FROM auth_accounts AS a "
+                "JOIN users AS u ON u.id = a.user_id WHERE a.id = ?",
+                (account_id,),
+            ).fetchone()
+            if row is None or not bool(row["active"]):
+                raise AuthError("Account not found.", 404)
+            current_hash = str(row["password_hash"])
+            try:
+                valid = check_password_hash(current_hash, current_password)
+            except (ValueError, TypeError):
+                valid = False
+            if not valid:
+                raise AuthError("Current password is incorrect.", 400, throttle=True)
+            try:
+                unchanged = check_password_hash(current_hash, secret)
+            except (ValueError, TypeError):
+                unchanged = False
+            if unchanged:
+                raise AuthError("Choose a password that is different from your current one.", 400)
+            con.execute(
+                "UPDATE auth_accounts SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(secret, method="scrypt"), account_id),
+            )
+            con.execute("DELETE FROM auth_password_resets WHERE account_id = ?", (account_id,))
+            if keep_session:
+                con.execute(
+                    "DELETE FROM auth_sessions WHERE account_id = ? AND token_hash != ?",
+                    (account_id, _token_hash(keep_session)),
+                )
+            else:
+                con.execute("DELETE FROM auth_sessions WHERE account_id = ?", (account_id,))
+
+    def reset_user_password(
+        self, user_id: int, new_password: object, keep_session: str | None = None
+    ) -> dict[str, Any]:
+        """Administrator sets a new password for a team member's login account.
+
+        Every session for that account is signed out, except the caller's own
+        session when the administrator is resetting their own password.
+        """
+        secret = _valid_new_password(new_password)
+        password_hash = generate_password_hash(secret, method="scrypt")
+        with self.store.connect() as con:
+            con.lock_for_write()
+            profile = con.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+            if profile is None:
+                raise AuthError("Team member not found.", 404)
+            account = con.execute(
+                "SELECT id FROM auth_accounts WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            if account is None:
+                raise AuthError("This team member does not have a login account yet.", 400)
+            account_id = int(account["id"])
+            con.execute(
+                "UPDATE auth_accounts SET password_hash = ? WHERE id = ?",
+                (password_hash, account_id),
+            )
+            con.execute("DELETE FROM auth_password_resets WHERE account_id = ?", (account_id,))
+            if keep_session:
+                con.execute(
+                    "DELETE FROM auth_sessions WHERE account_id = ? AND token_hash != ?",
+                    (account_id, _token_hash(keep_session)),
+                )
+            else:
+                con.execute("DELETE FROM auth_sessions WHERE account_id = ?", (account_id,))
+        return {"ok": True, "user_id": user_id}
+
     def device_authorized(self) -> bool:
         token = self.store.configured_ingest_token(self.settings.ingest_token)
         if token:
@@ -571,7 +670,11 @@ def register_auth_guards(app) -> None:
                 csrf_token, request.headers.get("X-Agri-CSRF-Token")
             ):
                 return jsonify({"ok": False, "error": "Your session expired. Refresh and try again."}), 403
-            if (path.startswith("/api/auth/invites") or path.startswith("/api/auth/device-token")) and account["role"] != "Admin":
+            if (
+                path.startswith("/api/auth/invites")
+                or path.startswith("/api/auth/device-token")
+                or path.startswith("/api/auth/users/")
+            ) and account["role"] != "Admin":
                 return jsonify({"ok": False, "error": "Administrator access is required."}), 403
             return None
 

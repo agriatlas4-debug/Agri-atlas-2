@@ -104,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </Link>
         <nav className="nav" id="nav" aria-label="Sections">
-          {PAGES.filter((page) => page.key !== "users" || user?.role === "Admin").map((page) => (
+          {PAGES.map((page) => (
             <Link
               key={page.key}
               href={page.href}

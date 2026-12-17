@@ -207,6 +207,47 @@ def reset_password() -> Any:
     return jsonify({"ok": True})
 
 
+@bp.post("/change-password")
+def change_password() -> Any:
+    """Signed-in account changes its own password (current password required)."""
+    auth = get_auth()
+    account = g.auth_user
+    ip_key = throttle_key("change-password-ip", _client_ip())
+    account_key = throttle_key("change-password-account", account["id"])
+    if auth.login_throttle.limited(ip_key) or auth.login_throttle.limited(account_key):
+        return jsonify({"ok": False, "error": "Too many password attempts. Try again later."}), 429
+    try:
+        payload = _body()
+        auth.change_password(
+            int(account["id"]),
+            payload.get("currentPassword"),
+            payload.get("newPassword"),
+            keep_session=request.cookies.get(AUTH_COOKIE),
+        )
+    except AuthError as exc:
+        if exc.throttle:
+            _record_failure(auth, ip_key, account_key)
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    _clear_failures(auth, ip_key, account_key)
+    return jsonify({"ok": True})
+
+
+@bp.post("/users/<int:user_id>/password")
+def reset_user_password(user_id: int) -> Any:
+    """Administrator sets a new password for a team member's login account."""
+    auth = get_auth()
+    try:
+        payload = _body()
+        result = auth.reset_user_password(
+            user_id,
+            payload.get("newPassword"),
+            keep_session=request.cookies.get(AUTH_COOKIE),
+        )
+    except AuthError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    return jsonify(result)
+
+
 @bp.route("/invites", methods=["GET", "POST"])
 def invitations() -> Any:
     auth = get_auth()
