@@ -37,6 +37,10 @@ TABLES = (
     "inspections",
     "actuator_overrides",
     "rule_profiles",
+    "sms_recipients",
+    "sms_messages",
+    "email_recipients",
+    "email_messages",
     "vision_frames",
 )
 

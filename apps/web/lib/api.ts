@@ -10,6 +10,9 @@ import {
   type Actuators,
   type AlertEvent,
   type DeviceStatus,
+  type EmailMessage,
+  type EmailOverview,
+  type EmailRecipient,
   type FarmSettings,
   type ForecastResponse,
   type HealthStatus,
@@ -278,6 +281,23 @@ export const deleteSmsRecipient = (id: number) =>
 
 export const sendSmsTest = (recipient_id: number) =>
   request<{ ok: boolean; message: SmsMessage }>(API.smsTest, jsonBody({ recipient_id }));
+
+/* ----------------------------------------------------------------- alert email */
+
+export const fetchEmailOverview = (limit = 20) =>
+  request<EmailOverview>(`${API.email}?limit=${encodeURIComponent(limit)}`);
+
+export const createEmailRecipient = (data: { name: string; email: string; active?: boolean }) =>
+  request<EmailRecipient>(API.emailRecipients, jsonBody(data));
+
+export const updateEmailRecipient = (id: number, patch: Partial<Pick<EmailRecipient, "name" | "email" | "active">>) =>
+  request<EmailRecipient>(`${API.emailRecipients}/${id}`, { ...jsonBody(patch), method: "PATCH" });
+
+export const deleteEmailRecipient = (id: number) =>
+  request<{ ok: boolean; id: number }>(`${API.emailRecipients}/${id}`, { method: "DELETE" });
+
+export const sendEmailTest = (recipient_id: number) =>
+  request<{ ok: boolean; message: EmailMessage }>(API.emailTest, jsonBody({ recipient_id }));
 
 export const fetchInspections = () => request<Inspection[]>(API.inspections);
 

@@ -190,6 +190,8 @@ export interface HealthStatus {
   live?: { websocket: boolean; sse: boolean };
   /** True when the server has an OpenSMS key configured. */
   sms_enabled?: boolean;
+  /** True when the server has SMTP configured for alert email. */
+  email_enabled?: boolean;
 }
 
 /* ------------------------------------------------------------------ forecast */
@@ -498,6 +500,42 @@ export interface SmsOverview {
   messages: SmsMessage[];
 }
 
+/* --------------------------------------------------------------------- email */
+
+/** An inbox that receives warning/critical alert email over the server's SMTP. */
+export interface EmailRecipient {
+  id: number;
+  name: string;
+  email: string;
+  active: boolean;
+  created_at: string;
+}
+
+export type EmailStatus = "pending" | "sent" | "failed";
+
+/** One logged alert email attempt. `sent` means the SMTP server accepted it. */
+export interface EmailMessage {
+  id: number;
+  /** Epoch milliseconds. */
+  t: number;
+  recipient_id: number | null;
+  email: string;
+  kind: "alert" | "test";
+  level: Level;
+  title: string;
+  status: EmailStatus;
+  provider_id: string | null;
+  error: string;
+  attempts: number;
+}
+
+export interface EmailOverview {
+  /** True when the server has SMTP configured. Credentials are never sent. */
+  configured: boolean;
+  recipients: EmailRecipient[];
+  messages: EmailMessage[];
+}
+
 /** One persisted row from `GET /api/history` (SQLite `readings` table). */
 export type HistoryRow = Partial<Record<SensorChannel, number | null>> & {
   ts: string;
@@ -548,6 +586,9 @@ export const API = {
   sms: "/api/sms",
   smsRecipients: "/api/sms/recipients",
   smsTest: "/api/sms/test",
+  email: "/api/email",
+  emailRecipients: "/api/email/recipients",
+  emailTest: "/api/email/test",
   inspections: "/api/inspections",
   reset: "/api/reset",
   authSession: "/api/auth/session",

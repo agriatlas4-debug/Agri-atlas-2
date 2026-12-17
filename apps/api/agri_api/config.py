@@ -149,6 +149,7 @@ class Settings:
             "password_reset_email": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
             "cloudinary_enabled": self.cloudinary_enabled,
             "sms_enabled": bool(self.opensms_api_key),
+            "email_alerts_enabled": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
         }
 
 

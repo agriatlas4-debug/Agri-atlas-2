@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
 import { Clock, Database, Link2, Palette, Pencil, Ruler, Sprout, UserRound } from "lucide-react";
@@ -329,6 +330,7 @@ export function SettingsPage() {
       </Sheet>
 
       <SmsSettings />
+      <EmailSettings />
 
       {isAdmin ? (
         <Card>

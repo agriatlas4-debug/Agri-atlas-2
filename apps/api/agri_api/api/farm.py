@@ -11,8 +11,9 @@ from typing import Any
 
 from flask import Blueprint, abort, jsonify, request
 
-from ..context import get_auth, get_runtime, get_sms, get_store
+from ..context import get_auth, get_runtime, get_settings as get_app_settings, get_sms, get_store
 from ..services.auth import VALID_ROLES
+from ..services.email_alerts import send_alert_email
 from ..services.sms import send_alert_sms
 from ..services.store import LEVELS
 from ..services.validation import parse_query_int, require_enum, require_text
@@ -158,12 +159,18 @@ def add_alert() -> Any:
         return jsonify({"ok": False, "error": str(exc)}), 400
     alert = get_store().add_alert(level=level, title=title, detail=detail, key=key)
     sent: list[dict[str, Any]] = []
+    emailed: list[dict[str, Any]] = []
     if alert is not None:
-        # Warning and critical alerts also reach the configured SMS recipients.
-        # Delivery errors are logged by the service and never fail the alert POST.
+        # Warning and critical alerts also reach the configured SMS and email
+        # recipients. Delivery errors are logged by the services and never fail
+        # the alert POST.
         sent = send_alert_sms(get_store(), get_sms(), alert)
+        emailed = send_alert_email(get_store(), get_app_settings(), alert)
     # A deduplicated alert is not an error: the client only needs to know it exists.
-    return jsonify({"ok": True, "deduped": alert is None, "alert": alert, "sms": sent}), 200 if alert is None else 201
+    return (
+        jsonify({"ok": True, "deduped": alert is None, "alert": alert, "sms": sent, "email": emailed}),
+        200 if alert is None else 201,
+    )
 
 
 @bp.patch("/alerts/<int:alert_id>")

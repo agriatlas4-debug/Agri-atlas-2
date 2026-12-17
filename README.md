@@ -157,6 +157,14 @@ the network call. A missing key disables SMS without affecting in-app alerts.
 OpenSMS status `sent` means the paired phone accepted the handoff, not that the
 message was delivered to the handset.
 
+**Email alerts.** The same `AGRI_SMTP_*` settings used for password reset also
+send alert email to farmers and managers with a smartphone. Administrators save
+addresses in **Settings → Email notifications**; new `warn` and `crit` alerts
+send one plain-text email per active address with the full alert detail, while
+deduped and `info`/`good` alerts do not. Each attempt is stored in
+`email_messages` for the dashboard log and SMTP failures never fail the alert
+POST. Without `AGRI_SMTP_HOST` email is disabled and in-app alerts still work.
+
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
 default) plus shadcn/ui primitives in `apps/web/components/ui/`
 (`Button`, `Card`, `Badge`, `ToggleGroup`, `Table`, `Dialog`, `Input`,

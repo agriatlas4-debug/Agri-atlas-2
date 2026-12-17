@@ -52,6 +52,10 @@ TABLES = [
     "inspections",
     "actuator_overrides",
     "rule_profiles",
+    "sms_recipients",
+    "sms_messages",
+    "email_recipients",
+    "email_messages",
     "vision_frames",
     "vision_training_images",
 ]
@@ -64,6 +68,10 @@ IDENTITY_TABLES = [
     "auth_invites",
     "alerts",
     "inspections",
+    "sms_recipients",
+    "sms_messages",
+    "email_recipients",
+    "email_messages",
     "vision_frames",
     "vision_training_images",
 ]

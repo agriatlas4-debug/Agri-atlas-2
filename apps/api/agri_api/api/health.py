@@ -5,7 +5,8 @@ from typing import Any
 
 from flask import Blueprint, current_app, jsonify
 
-from ..context import get_runtime, get_sms
+from ..context import get_runtime, get_settings, get_sms
+from ..services.mailer import email_configured
 
 bp = Blueprint("health", __name__, url_prefix="/api")
 
@@ -19,4 +20,5 @@ def health() -> Any:
         "sse": True,
     }
     payload["sms_enabled"] = get_sms().configured
+    payload["email_enabled"] = email_configured(get_settings())
     return jsonify(payload)

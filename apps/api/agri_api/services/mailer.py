@@ -1,8 +1,8 @@
 """Plain-text transactional email over SMTP.
 
 Optional in every deployment: when ``AGRI_SMTP_HOST`` is empty the API treats
-password reset as unavailable and tells the user to contact an administrator.
-Nothing else in the API sends mail.
+password reset and alert email as unavailable. Alert email (warn/crit alerts to
+saved recipients) is dispatched by ``services/email_alerts.py``.
 """
 from __future__ import annotations
 

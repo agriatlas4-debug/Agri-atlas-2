@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import Flask
 
-from . import actuators, auth, farm, forecast, health, ingest, model, plant_health, readings, rules, sms, vision
+from . import actuators, auth, email, farm, forecast, health, ingest, model, plant_health, readings, rules, sms, vision
 
 
 def register_blueprints(app: Flask) -> None:
@@ -20,3 +20,4 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(farm.bp)
     app.register_blueprint(rules.bp)
     app.register_blueprint(sms.bp)
+    app.register_blueprint(email.bp)
