@@ -133,11 +133,14 @@ The Pi continues to use `X-Agri-Device-Token` for ingest and photo results. Manu
 actuator changes use the signed-in dashboard session (no separate control token). Google sign-in
 is still unavailable; it needs a separate OAuth integration.
 
-**Forgot password.** With `AGRI_SMTP_HOST` (and `AGRI_SMTP_FROM` or
-`AGRI_SMTP_USER`) set, "Forgot password?" on the sign-in page emails a
-single-use `/auth/reset-password/?token=…` link valid for `AGRI_RESET_TTL_MINUTES`
-(default 30). Saving the new password signs out every existing session for that
-account. Without SMTP the page reports that reset email is not configured.
+**Forgot password.** With email configured (`AGRI_RESEND_API_KEY`, or
+`AGRI_SMTP_HOST` plus `AGRI_SMTP_FROM`/`AGRI_SMTP_USER`), "Forgot password?" on
+the sign-in page emails a single-use `/auth/reset-password/?token=…` link valid
+for `AGRI_RESET_TTL_MINUTES` (default 30). Resend uses HTTPS and works on
+Railway Free/Hobby/Trial, where outbound SMTP is blocked; when both providers
+are set Resend wins. Saving the new password signs out every existing session
+for that account. Without either provider the page reports that reset email is
+not configured.
 
 Sign-in, registration and both password-reset endpoints share a DB-backed
 throttle: 10 failed attempts per IP and per account/token in 15 minutes by
@@ -157,13 +160,14 @@ the network call. A missing key disables SMS without affecting in-app alerts.
 OpenSMS status `sent` means the paired phone accepted the handoff, not that the
 message was delivered to the handset.
 
-**Email alerts.** The same `AGRI_SMTP_*` settings used for password reset also
-send alert email to farmers and managers with a smartphone. Administrators save
-addresses in **Settings → Email notifications**; new `warn` and `crit` alerts
-send one plain-text email per active address with the full alert detail, while
-deduped and `info`/`good` alerts do not. Each attempt is stored in
-`email_messages` for the dashboard log and SMTP failures never fail the alert
-POST. Without `AGRI_SMTP_HOST` email is disabled and in-app alerts still work.
+**Email alerts.** The same email settings (Resend HTTPS or `AGRI_SMTP_*`) used
+for password reset also send alert email to farmers and managers with a
+smartphone. Administrators save addresses in **Settings → Email notifications**;
+new `warn` and `crit` alerts send one plain-text email per active address with
+the full alert detail, while deduped and `info`/`good` alerts do not. Each
+attempt is stored in `email_messages` for the dashboard log and email failures
+never fail the alert POST. Without either provider email is disabled and
+in-app alerts still work.
 
 **Styling.** Tailwind CSS v4 (through `@tailwindcss/turbopack`, the Next 16
 default) plus shadcn/ui primitives in `apps/web/components/ui/`

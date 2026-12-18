@@ -1,4 +1,7 @@
 from dataclasses import replace
+import io
+import json
+import urllib.error
 
 import pytest
 
@@ -206,3 +209,114 @@ def test_test_send_reports_unconfigured_smtp(client):
     assert body["ok"] is False
     assert body["message"]["status"] == "failed"
     assert "not configured" in body["message"]["error"].lower()
+
+
+# --------------------------------------------------------------- Resend HTTPS
+
+
+def test_resend_https_api_sends_json_and_configures_email(settings, monkeypatch):
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"id":"msg_123"}'
+
+    def fake_urlopen(request, timeout):  # noqa: ANN001
+        captured["url"] = request.full_url
+        captured["headers"] = {key.lower(): value for key, value in request.header_items()}
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
+    resend_settings = replace(
+        settings,
+        smtp_host="",
+        smtp_from="no-reply@agri.test",
+        smtp_user="",
+        resend_api_key="re_test_key",
+    )
+    assert mailer.email_configured(resend_settings) is True
+    assert resend_settings.email_provider == "resend"
+
+    mailer.send_email(resend_settings, "isaac@example.com", "Test subject", "Body text")
+
+    assert captured["url"] == mailer.RESEND_API_URL
+    assert captured["headers"]["authorization"] == "Bearer re_test_key"
+    assert captured["headers"]["content-type"] == "application/json"
+    assert captured["payload"] == {
+        "from": "Agri-Atlas <no-reply@agri.test>",
+        "to": ["isaac@example.com"],
+        "subject": "Test subject",
+        "text": "Body text",
+    }
+    assert captured["timeout"] == mailer.SMTP_TIMEOUT_SECONDS
+
+
+def test_resend_configures_email_overview_and_health(settings, monkeypatch):
+    configured = replace(
+        settings,
+        smtp_host="",
+        smtp_from="no-reply@agri.test",
+        smtp_user="",
+        resend_api_key="re_test_key",
+    )
+    application = create_app(configured, start_workers=False)
+    application.config.update(TESTING=True)
+    application.test_client_class = AuthClient
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost:3000"
+    response = client.post("/api/auth/register", json=ADMIN_PAYLOAD)
+    assert response.status_code == 201, response.get_json()
+    client.csrf_token = response.get_json()["csrfToken"]
+
+    assert client.get("/api/email").get_json()["configured"] is True
+    health = client.get("/api/health").get_json()
+    assert health["email_enabled"] is True
+    assert health["email_provider"] == "resend"
+
+
+def test_resend_http_error_is_a_mail_error_with_provider_detail(settings, monkeypatch):
+    def fake_urlopen(_request, timeout):  # noqa: ANN001
+        raise urllib.error.HTTPError(
+            mailer.RESEND_API_URL,
+            422,
+            "Unprocessable Entity",
+            hdrs=None,
+            fp=io.BytesIO(b'{"message":"The from address is not verified"}'),
+        )
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
+    resend_settings = replace(
+        settings,
+        smtp_host="",
+        smtp_from="no-reply@agri.test",
+        smtp_user="",
+        resend_api_key="re_test_key",
+    )
+    with pytest.raises(MailError, match="HTTP 422.*from address is not verified"):
+        mailer.send_email(resend_settings, "isaac@example.com", "Subject", "Body")
+
+
+def test_smtp_network_unreachable_error_mentions_resend_fallback(settings, monkeypatch):
+    class UnreachableSMTP:
+        def __init__(self, *_args, **_kwargs):
+            raise OSError(101, "Network is unreachable")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", UnreachableSMTP)
+    smtp_settings = replace(
+        settings,
+        smtp_host="smtp.example.com",
+        smtp_port=587,
+        smtp_from="no-reply@agri.test",
+        smtp_user="",
+        resend_api_key="",
+    )
+    with pytest.raises(MailError, match="AGRI_RESEND_API_KEY"):
+        mailer.send_email(smtp_settings, "isaac@example.com", "Subject", "Body")

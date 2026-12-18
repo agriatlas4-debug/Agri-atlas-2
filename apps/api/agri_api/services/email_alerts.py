@@ -81,7 +81,7 @@ def send_test_email(store: Store, settings: Settings, recipient: dict[str, Any])
         return store.update_email_message(
             record["id"],
             status="failed",
-            error="Email is not configured. Ask an administrator to set up SMTP.",
+            error="Email is not configured. Ask an administrator to set up Resend or SMTP.",
         )
     try:
         mailer.send_email(

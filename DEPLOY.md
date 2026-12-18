@@ -50,6 +50,8 @@ Service → **Variables** → add (`.env.example` in the repo mirrors this list)
 | `AGRI_DASHBOARD_URL` | the Vercel dashboard URL; `/` on Railway redirects there |
 | `AGRI_PROXY_DEPTH` | `1` on Railway |
 | `AGRI_DB_FALLBACK` | `0` (fail loudly if Postgres is unreachable) |
+| `AGRI_RESEND_API_KEY` | Resend HTTPS API key — required for email on Railway Free/Hobby/Trial, since outbound SMTP is blocked |
+| `AGRI_SMTP_FROM` | verified sender address for Resend (or SMTP sender) |
 
 Optional: `AGRI_STALE_SECONDS` (900), `AGRI_LOG_SECONDS` (300),
 `AGRI_STREAM_SECONDS` (1).
@@ -160,6 +162,8 @@ Railway; build it with `pnpm build:web:static` and copy `apps/web/out` to
 | `/api/health` 502 after deploy | app not listening on `$PORT` | `run.py` handles `PORT`; check the deploy logs |
 | Every page "Failed to fetch" | `NEXT_PUBLIC_API_BASE` unset/wrong for the Vercel build | set it in Vercel and redeploy |
 | Login succeeds but session is lost across origins | cookie dropped by cross-site rules | set `AGRI_COOKIE_SECURE=1`, `AGRI_COOKIE_SAMESITE=none`, and include the exact Vercel origin in `AGRI_CORS_ORIGINS` |
+| Email fails with `[Errno 101] Network is unreachable` | outbound SMTP is blocked on Railway Free/Hobby/Trial | set `AGRI_RESEND_API_KEY` and a verified `AGRI_SMTP_FROM`; Resend sends over HTTPS port 443 and takes priority over SMTP |
+| `Resend returned HTTP 403/422` | sender domain/address not verified for the API key | verify the sender domain in Resend and use an address from it in `AGRI_SMTP_FROM` |
 | CORS error in the browser console | Vercel origin not in `AGRI_CORS_ORIGINS` | add the exact origin (scheme + host, no trailing slash) and redeploy Railway |
 | `forecast: false` in health | model file missing | keep the repo root as build context |
 | Data disappears after redeploy | no database attached | `AGRI_DATABASE_URL` must point at Postgres |

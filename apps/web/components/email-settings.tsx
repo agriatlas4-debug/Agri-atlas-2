@@ -143,7 +143,7 @@ export function EmailSettings() {
     try {
       const result = await sendEmailTest(testRecipient.id);
       if (result.ok) toast("Test email sent");
-      else toast(result.message.error || "SMTP could not send the test email");
+      else toast(result.message.error || "Email could not send the test message");
       setTestRecipient(null);
       await load();
     } catch (error) {
@@ -163,7 +163,7 @@ export function EmailSettings() {
             <Mail size={18} strokeWidth={1.8} aria-hidden="true" /> Email notifications
           </CardTitle>
           <CardActions className="small muted">
-            {overview?.configured ? "SMTP connected" : "SMTP not configured"}
+            {overview?.configured ? "Email connected" : "Email not configured"}
           </CardActions>
         </CardHeader>
         <p className="small muted" style={{ marginTop: 0 }}>
@@ -172,7 +172,7 @@ export function EmailSettings() {
         </p>
         <div className="small">
           Recipients: <strong>{recipients.filter((item) => item.active).length} active</strong> / {recipients.length}
-          {" · "}Uses the server&apos;s SMTP settings.
+          {" · "}Uses the server&apos;s Resend or SMTP settings.
         </div>
         <div className="mt-3">
           <Button variant="primary" size="sm" type="button" disabled={readOnly} onClick={() => setSheetOpen(true)}>
@@ -334,7 +334,7 @@ export function EmailSettings() {
         <DialogContent>
           <DialogTitle>Send a test email?</DialogTitle>
           <DialogDescription>
-            A short test message will be sent through the server&apos;s SMTP settings to {testRecipient?.name} at{" "}
+            A short test message will be sent through the server&apos;s email provider to {testRecipient?.name} at{" "}
             <span>{testRecipient?.email}</span>.
           </DialogDescription>
           <DialogFooter>

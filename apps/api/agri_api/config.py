@@ -95,6 +95,9 @@ class Settings:
     smtp_from: str = os.environ.get("AGRI_SMTP_FROM", "").strip()
     # starttls (587), ssl (465) or none (local relay)
     smtp_security: str = os.environ.get("AGRI_SMTP_SECURITY", "starttls").strip().lower() or "starttls"
+    # HTTPS transactional email (Resend). Preferred when set because hosted
+    # platforms such as Railway block outbound SMTP on Free/Hobby/Trial plans.
+    resend_api_key: str = os.environ.get("AGRI_RESEND_API_KEY", "").strip()
     # How long a reset link stays valid.
     reset_ttl_minutes: int = int(os.environ.get("AGRI_RESET_TTL_MINUTES", "30"))
     # Shared, DB-backed auth throttle: failures per key before a 429, and the
@@ -134,6 +137,16 @@ class Settings:
     def cloudinary_enabled(self) -> bool:
         return bool(self.cloudinary_cloud_name and self.cloudinary_api_key and self.cloudinary_api_secret)
 
+    @property
+    def email_enabled(self) -> bool:
+        return bool((self.resend_api_key or self.smtp_host) and (self.smtp_from or self.smtp_user))
+
+    @property
+    def email_provider(self) -> str | None:
+        if not self.email_enabled:
+            return None
+        return "resend" if self.resend_api_key else "smtp"
+
     def as_public_dict(self) -> dict[str, object]:
         """Non-secret settings safe to expose on /api/health."""
         return {
@@ -146,10 +159,11 @@ class Settings:
             # Manual control is session-authenticated (non-viewer users).
             "manual_control_enabled": True,
             "device_stale_seconds": self.stale_seconds,
-            "password_reset_email": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
+            "password_reset_email": self.email_enabled,
             "cloudinary_enabled": self.cloudinary_enabled,
             "sms_enabled": bool(self.opensms_api_key),
-            "email_alerts_enabled": bool(self.smtp_host and (self.smtp_from or self.smtp_user)),
+            "email_alerts_enabled": self.email_enabled,
+            "email_provider": self.email_provider,
         }
 
 

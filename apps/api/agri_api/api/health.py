@@ -19,6 +19,8 @@ def health() -> Any:
         "websocket": bool(current_app.extensions.get("agri_ws")),
         "sse": True,
     }
+    settings = get_settings()
     payload["sms_enabled"] = get_sms().configured
-    payload["email_enabled"] = email_configured(get_settings())
+    payload["email_enabled"] = email_configured(settings)
+    payload["email_provider"] = settings.email_provider
     return jsonify(payload)
