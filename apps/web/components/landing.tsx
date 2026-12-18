@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 
 import { Brand } from "@/components/brand";
-import { apiUrl } from "@/lib/api";
+import { accountName, initialsFor } from "@/lib/account";
+import { apiUrl, fetchAuthSession, type AuthUser } from "@/lib/api";
 
 /**
  * Accent rule under a section heading. `--lime` (#B7EE65) is the brand accent;
@@ -70,6 +71,54 @@ function useLiveStatus(): LiveStatus | null {
     };
   }, []);
   return status;
+}
+
+/**
+ * Silent session probe for the public header.
+ *
+ * The landing page renders without AuthProvider (see RouteFrame), so it asks
+ * /api/auth/session itself. Failure is ignored: the page stays public and the
+ * header keeps the Sign in link. Re-checks when the tab regains focus so
+ * signing in or out in another tab updates the avatar.
+ */
+function useSessionUser(): AuthUser | null {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  useEffect(() => {
+    let live = true;
+    let sequence = 0;
+    let lastStarted = 0;
+
+    const check = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastStarted < 1500) return;
+      lastStarted = now;
+      const id = ++sequence;
+      fetchAuthSession()
+        .then((session) => {
+          if (!live || id !== sequence) return;
+          setUser(session.authenticated === true && session.user ? session.user : null);
+        })
+        .catch(() => {
+          /* offline landing still renders; the header keeps its current state */
+        });
+    };
+
+    check(true);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    const onPageShow = () => check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onPageShow);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onPageShow);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
+  return user;
 }
 
 const FEATURES: Array<{ icon: ComponentType<{ size?: number; className?: string }>; title: string; body: string }> = [
@@ -125,8 +174,10 @@ const FOOTER_LINK =
 
 export function LandingPage() {
   const status = useLiveStatus();
+  const user = useSessionUser();
   const last = status?.camera?.last_result ?? null;
   const deviceOnline = status?.device?.online === true;
+  const signedInName = user ? accountName(user, user.email || "Farm member") : "";
 
   return (
     <div id="top" className="min-h-screen bg-background text-foreground text-[16px] font-medium tracking-[0.01em]">
@@ -141,12 +192,24 @@ export function LandingPage() {
             <Link className={HEADER_LINK} href="#sensors">Sensors</Link>
             <Link className={HEADER_LINK} href="#roadmap">Roadmap</Link>
           </nav>
-          <Link
-            href="/auth/sign-in"
-            className="inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
-          >
-            Sign in <ArrowRight size={15} aria-hidden="true" />
-          </Link>
+          {user ? (
+            <Link
+              href="/overview"
+              prefetch={false}
+              aria-label={`Open dashboard — signed in as ${signedInName}`}
+              title={`Open dashboard — ${signedInName}`}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-lime text-[13px] font-extrabold tracking-[0.02em] text-forest no-underline transition hover:outline-2 hover:outline-offset-2 hover:outline-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-leaf"
+            >
+              <span aria-hidden="true">{initialsFor(signedInName)}</span>
+            </Link>
+          ) : (
+            <Link
+              href="/auth/sign-in"
+              className="inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-forest no-underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+            >
+              Sign in <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </header>
 
