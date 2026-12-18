@@ -51,6 +51,9 @@ class OpenSmsClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # opensms.dev sits behind Cloudflare, which rejects Python's
+            # default urllib User-Agent with 403 (error 1010).
+            "User-Agent": "Agri-Atlas/1.0",
         }
         if idempotency_key:
             headers["Idempotency-Key"] = require_text(idempotency_key, "Idempotency key", 120)

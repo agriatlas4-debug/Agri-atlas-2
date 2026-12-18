@@ -161,6 +161,56 @@ def test_test_send_uses_saved_recipient_and_validates_id(client):
     assert response.get_json()["ok"] is True
     assert fake.calls[0]["idempotency_key"].startswith("agri-test-")
 
+    # The test send is stored in sms_messages and visible in the overview log.
+    overview = client.get("/api/sms").get_json()
+    saved = overview["messages"][0]
+    assert saved["kind"] == "test"
+    assert saved["level"] == "info"
+    assert saved["phone"] == recipient["phone"]
+    assert saved["recipient_id"] == recipient["id"]
+    assert saved["title"] == "OpenSMS test"
+    assert saved["status"] == "sent"
+    assert saved["provider_id"] == "job-1"
+    assert saved["attempts"] == 1
+
     assert client.post("/api/sms/test", json={"recipient_id": 999999}).status_code == 404
     for payload in ({}, {"recipient_id": "one"}, {"recipient_id": 0}, {"recipient_id": True}):
         assert client.post("/api/sms/test", json=payload).status_code == 400
+
+
+# --------------------------------------------------------------- gateway client
+
+
+def test_opensms_client_sets_user_agent_cloudflare_accepts(monkeypatch):
+    """opensms.dev sits behind Cloudflare, which 403s Python's default urllib UA."""
+    from agri_api.config import Settings
+    from agri_api.services import sms as sms_module
+
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, *_args):
+            return b'{"id": "job-1", "status": "sent"}'
+
+    def fake_urlopen(request, timeout=None):
+        captured["headers"] = {k.lower(): v for k, v in request.header_items()}
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(sms_module.urllib.request, "urlopen", fake_urlopen)
+    client = sms_module.OpenSmsClient(
+        Settings(opensms_api_key="opensms_test", opensms_base_url="https://opensms.dev", sms_timeout_seconds=3.0)
+    )
+    result = client.send("+250788123456", "hello", idempotency_key="agri-test-1")
+
+    assert result == {"id": "job-1", "status": "sent"}
+    assert captured["headers"]["user-agent"] == "Agri-Atlas/1.0"
+    assert captured["headers"]["authorization"] == "Bearer opensms_test"
+    assert captured["headers"]["idempotency-key"] == "agri-test-1"
+    assert captured["timeout"] == 3.0
