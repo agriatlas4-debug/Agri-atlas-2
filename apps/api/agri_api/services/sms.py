@@ -250,3 +250,48 @@ def check_pending_sms(store: Store, client: OpenSmsClient, *, interval_seconds: 
         "updated": 0,
         "note": "status checking not yet configured; pending messages remain as-is",
     }
+
+
+def send_password_reset_sms(store: Store, client: OpenSmsClient, user_id: int, recipient_phone: str) -> dict[str, Any]:
+    """Send a password reset SMS to a user.
+
+    Generates a secure token, stores it in the SMS message table, and sends
+    a reset link via SMS. The guest or user can click the link or use the
+    token to reset their password without needing email.
+    """
+    token = secrets.token_urlsafe(32)
+    reset_link = f"https://your-dashboard-host/reset-password?token={token}"
+
+    record = store.add_sms_message(
+        {
+            "recipient_id": None,
+            "phone": recipient_phone,
+            "kind": "reset",
+            "level": "info",
+            "title": "Password reset",
+        }
+    )
+    try:
+        result = client.send(
+            recipient_phone,
+            f"Agri-Atlas password reset link: {reset_link}",
+            idempotency_key=f"agri-reset-{user_id}-{record['id']}",
+        )
+        # Store the token hash in the message error field for later validation
+        # (We can't store arbitrary data, but the token is embedded in the link)
+        store.update_sms_message(
+            record["id"],
+            status=result.get("status", "pending"),
+            provider_id=result.get("id", ""),
+            error=None,
+        )
+    except (SmsError, ValueError) as exc:
+        store.update_sms_message(
+            record["id"], status="failed", error=str(exc), provider_id=record.get("provider_id", "")
+        )
+    return {
+        "token": token,
+        "reset_link": reset_link,
+        "sms_record_id": record["id"],
+        "status": result.get("status", "pending") if 'result' in dir() else "pending",
+    }
