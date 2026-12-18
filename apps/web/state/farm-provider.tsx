@@ -382,12 +382,12 @@ function normalizeVisionResponse(value: unknown): VisionResponse | null {
 
 function sourceMessage(readings: Readings): { ok: boolean; msg: string } {
   const meta = readings._meta;
-  const who = meta?.device ? String(meta.device) : "Raspberry Pi";
+  const who = meta?.device ? String(meta.device) : "Greenhouse board";
   if (!meta) return { ok: true, msg: who + " connected" };
   if (meta.stale) {
     return {
       ok: false,
-      msg: meta.last_seen ? `${who} offline · last frame ${meta.last_seen}` : "Waiting for the first frame from the Pi",
+      msg: meta.last_seen ? `${who} offline · last frame ${meta.last_seen}` : "Waiting for the first frame from the board",
     };
   }
   const missing = Array.isArray(meta.missing_channels) ? meta.missing_channels : [];

@@ -51,7 +51,7 @@ def plant_health() -> Any:
                 {
                     "ok": False,
                     "error": "No plant-health inputs yet: "
-                    + (forecast_error or "no leaf photo received from the Pi"),
+                    + (forecast_error or "no leaf photo received from the board"),
                     "forecast": {"available": False, "error": forecast_error},
                     "vision": None,
                 }

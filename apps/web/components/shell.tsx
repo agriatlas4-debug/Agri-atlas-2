@@ -82,12 +82,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       : `${settings.farm}, stage ${stage.id && stage.id <= 4 ? stage.id : "–"}`;
 
   const statusText = device?.online
-    ? "Pi live"
+    ? "Board live"
     : device?.last_seen
-      ? "Pi offline"
+      ? "Board offline"
       : connected
-        ? "Waiting for the Pi"
-        : "Pi offline";
+        ? "Waiting for the board"
+        : "Board offline";
   const statusOk = Boolean(device?.online) || (connected && !device?.last_seen);
   const accountName = user?.name?.trim() || user?.username.trim() || settings.manager.trim() || "Farm member";
 

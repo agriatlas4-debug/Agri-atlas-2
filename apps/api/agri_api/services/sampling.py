@@ -373,7 +373,7 @@ class Runtime:
             "device": device,
             "camera": {
                 "available": bool(vision),
-                "detail": "photos arrive from the Pi" if vision else "no photo check received yet",
+                "detail": "photos arrive from the board" if vision else "no photo check received yet",
                 "last_result": vision,
             },
             "models": self.models.status(),

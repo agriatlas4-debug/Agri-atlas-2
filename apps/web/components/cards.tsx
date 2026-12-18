@@ -124,9 +124,9 @@ export function ReadingsBand({ channels }: { channels: SensorChannel[] }) {
         <span className={cn("text-[12.5px] font-semibold", stale ? "text-crit" : "text-ink-3")}>
           <span className={`dot${stale ? " crit" : ""}`} />
           {device?.online
-            ? "Updating from the Pi"
+            ? "Updating from the board"
             : lastSeen
-              ? `Pi offline · last frame ${lastSeen}`
+              ? `Board offline · last frame ${lastSeen}`
               : "Waiting for the first frame"}
         </span>
       </div>
@@ -344,7 +344,7 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
         <CardActions>
           <span className="text-[12.5px]">
             <span className={`dot${online ? "" : " crit"}`} />
-            {online ? "Snapshot" : "Pi offline"}
+            {online ? "Snapshot" : "Board offline"}
           </span>
         </CardActions>
       </CardHeader>
@@ -352,15 +352,15 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
         {!hasFrame || failed ? (
           <div className="cam-error small muted">
             {online
-              ? "No snapshot yet. Use \u201cAsk the Pi for a photo check\u201d below to capture one."
-              : "The Pi has not reported recently. The last stored snapshot appears when it reconnects."}
+              ? "No snapshot yet. Use \u201cAsk the board for a photo check\u201d below to capture one."
+              : "The board has not reported recently. The last stored snapshot appears when it reconnects."}
           </div>
         ) : (
           <img
             id="camImg"
             src={visionFrameUrl(nonce)}
             crossOrigin="use-credentials"
-            alt="Latest snapshot from the Pi camera"
+            alt="Latest snapshot from the board camera"
             onError={() => setFailed(true)}
           />
         )}
@@ -382,9 +382,9 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
       ) : (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button type="button" variant="primary" disabled={photoBusy} onClick={() => void requestPhotoCheck()}>
-            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the Pi…" : "Ask the Pi for a photo check"}
+            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the board…" : "Ask the board for a photo check"}
           </Button>
-          <span className="tiny muted">Captured and classified on the Pi.</span>
+          <span className="tiny muted">Captured and classified on the board.</span>
         </div>
       )}
     </Card>
@@ -408,7 +408,7 @@ export function HealthCard() {
     };
   }, []);
 
-  const name = device?.name || "Raspberry Pi";
+  const name = device?.name || "Greenhouse board";
   const pi = device?.online
     ? { t: name, s: "Online" + (device.age_s != null ? " · last frame " + device.age_s + "s ago" : ""), l: "good" }
     : device?.last_seen
@@ -420,7 +420,7 @@ export function HealthCard() {
     ["db", "Farm database", "Saving on the server", "good"],
     [
       "cam",
-      "Pi camera",
+      "Board camera",
       latestVision ? "Last check " + latestVision.t : "No photo check yet",
       latestVision ? "good" : "info",
     ],
@@ -735,7 +735,7 @@ export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
         </CardTitle>
       </CardHeader>
       <p className="small muted mt-0 mr-0 mb-2.5 ml-0">
-        Classify a leaf on the Pi or upload a close, well-lit photo. Pi checks are stored on the server; uploads are
+        Classify a leaf on the board or upload a close, well-lit photo. Board checks are stored on the server; uploads are
         shown for this session only.
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -763,7 +763,7 @@ export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
         </Button>
         {showRequest ? (
           <Button id="camCapture" type="button" disabled={photoBusy} onClick={() => void requestPhotoCheck()}>
-            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the Pi…" : "Ask the Pi for a photo check"}
+            <Icon name="cam" size={16} /> {photoBusy ? "Waiting for the board…" : "Ask the board for a photo check"}
           </Button>
         ) : null}
       </div>
@@ -794,7 +794,7 @@ export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
       {latestVision ? (
         <div className={`result ${tone(latestVision.label)} mt-3`}>
           <h3>
-            Pi check: {humanLabel(latestVision.label)}{" "}
+            Board check: {humanLabel(latestVision.label)}{" "}
             <span className="small muted">
               {latestVision.confidence == null
                 ? ""
@@ -803,7 +803,7 @@ export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
           </h3>
           <ProbBars rows={rankProbs(latestVision.probs)} />
           <p className="small mt-2 mb-0">{latestVision.advice}</p>
-          <p className="tiny muted mt-2 mb-0">Classified on the Pi · {latestVision.t}</p>
+          <p className="tiny muted mt-2 mb-0">Classified on the board · {latestVision.t}</p>
         </div>
       ) : null}
       <p className="tiny muted mt-3 mb-0">
@@ -891,7 +891,7 @@ export function DiseaseRiskBand() {
           No verdict yet.
         </p>
         <p className="tiny muted mt-2 mb-0">
-          The band fills once the Pi has sent a leaf photo or 13 sensor samples.
+          The band fills once the board has sent a leaf photo or 13 sensor samples.
         </p>
       </Card>
     );
@@ -944,7 +944,7 @@ export function DiseaseRiskBand() {
 
       {stale ? (
         <p className="small mt-3 mb-0 text-ink-2">
-          The Pi has not reported recently{lastSeen ? ` (last frame ${lastSeen})` : ""}, so this risk is out of date.
+          The board has not reported recently{lastSeen ? ` (last frame ${lastSeen})` : ""}, so this risk is out of date.
         </p>
       ) : (
         <p className="small mt-3 mb-0">{plantHealth.advice}</p>

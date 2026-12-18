@@ -76,7 +76,7 @@ const FEATURES: Array<{ icon: ComponentType<{ size?: number; className?: string 
   {
     icon: Camera,
     title: "Camera disease check",
-    body: "A photo of a potato leaf is classified on the greenhouse Pi itself — healthy, early blight or late blight — with a confidence score and a practical next step. No network needed for the diagnosis.",
+    body: "A photo of a potato leaf is classified on the greenhouse board itself — healthy, early blight or late blight — with a confidence score and a practical next step. No network needed for the diagnosis.",
   },
   {
     icon: Thermometer,
@@ -86,7 +86,7 @@ const FEATURES: Array<{ icon: ComponentType<{ size?: number; className?: string 
   {
     icon: Gauge,
     title: "Automated greenhouse control",
-    body: "Crop-stage rules (ventilation, shade, misting, irrigation, dosing) run on the server and drive relays on the Pi. If the link drops for 3 minutes, every relay fails safe to off.",
+    body: "Crop-stage rules (ventilation, shade, misting, irrigation, dosing) run on the server and drive relays on the board. If the link drops for 3 minutes, every relay fails safe to off.",
   },
   {
     icon: Activity,
@@ -101,17 +101,17 @@ const FEATURES: Array<{ icon: ComponentType<{ size?: number; className?: string 
   {
     icon: Cpu,
     title: "Edge-first by design",
-    body: "The Raspberry Pi reads sensors, takes photos and drives relays. Frames buffer locally when the network is down and replay safely — ingest is idempotent, so nothing duplicates.",
+    body: "The controller board reads sensors, takes photos and drives relays. Frames buffer locally when the network is down and replay safely — ingest is idempotent, so nothing duplicates.",
   },
 ];
 
 const SENSORS: Array<{ name: string; detail: string; state: "live" | "wiring" | "roadmap" }> = [
-  { name: "Air temperature & humidity", detail: "DHT11 on the Pi", state: "live" },
+  { name: "Air temperature & humidity", detail: "DHT11 on the board", state: "live" },
   { name: "CO₂ (estimated)", detail: "MQ135 air-quality sensor", state: "wiring" },
   { name: "Soil N · P · K", detail: "RS485 probe via Nano bridge", state: "wiring" },
   { name: "Soil moisture & temperature", detail: "7-in-1 probe (roadmap)", state: "roadmap" },
   { name: "Soil pH & EC", detail: "7-in-1 probe (roadmap)", state: "roadmap" },
-  { name: "Leaf disease", detail: "CSI camera + MobileNetV3 on the Pi", state: "live" },
+  { name: "Leaf disease", detail: "CSI camera + MobileNetV3 on the board", state: "live" },
 ];
 
 const STATE_TEXT = { live: "Live now", wiring: "Being restored", roadmap: "Roadmap" } as const;
@@ -162,7 +162,7 @@ export function LandingPage() {
               <span className="text-lime font-extrabold">Control the greenhouse from anywhere.</span>
             </h1>
             <p className="mt-5 max-w-xl text-base/7 opacity-90">
-              Agri-Atlas pairs a camera that recognises potato disease on the greenhouse Raspberry Pi
+              Agri-Atlas pairs a camera that recognises potato disease on the greenhouse board
               with live soil and air sensing and automated control — so problems are caught in hours,
               not after the canopy is lost.
             </p>
@@ -220,7 +220,7 @@ export function LandingPage() {
                     ) : null}
                   </p>
                   <p className="text-sm text-foreground/70">
-                    {last.t ? `Taken ${last.t}` : "From the greenhouse Pi"}
+                    {last.t ? `Taken ${last.t}` : "From the greenhouse board"}
                   </p>
                 </>
               ) : (
@@ -301,8 +301,8 @@ export function LandingPage() {
           {[
             {
               step: "1",
-              title: "The Pi watches the greenhouse",
-              body: "A Raspberry Pi reads air and soil sensors every 5 minutes, photographs leaves on schedule or on request, and classifies each photo locally with the ONNX model.",
+              title: "The board watches the greenhouse",
+              body: "The board reads air and soil sensors every 5 minutes, photographs leaves on schedule or on request, and classifies each photo locally with the ONNX model.",
             },
             {
               step: "2",
@@ -378,7 +378,7 @@ export function LandingPage() {
             },
             {
               title: "Production hardening",
-              body: "PostgreSQL-backed cloud deployment, password-reset email and health monitoring are in place; the remaining step is restoring the CO₂/soil wiring checks on the Pi.",
+              body: "PostgreSQL-backed cloud deployment, password-reset email and health monitoring are in place; the remaining step is restoring the CO₂/soil wiring checks on the board.",
             },
           ].map((r) => (
             <article key={r.title} className="rounded-2xl border border-black/10 p-6">
@@ -427,7 +427,7 @@ export function LandingPage() {
                 Smart greenhouse monitoring for Kinigi potatoes.
               </p>
               <p className="mt-3 text-sm text-foreground/65">
-                Edge AI on Raspberry Pi · live dashboard
+                Edge AI on the controller board · live dashboard
               </p>
             </div>
 

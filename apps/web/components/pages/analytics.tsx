@@ -310,7 +310,7 @@ export function AnalyticsPage() {
               <DatabaseZap size={26} strokeWidth={1.8} aria-hidden="true" />
               <div className="font-semibold">No history yet</div>
               <div className="small">
-                Readings are stored every minute as the Pi reports — come back after the first samples arrive.
+                Readings are stored every minute as the board reports — come back after the first samples arrive.
               </div>
             </div>
           ) : (
@@ -359,7 +359,7 @@ export function AnalyticsPage() {
             <DatabaseZap size={26} strokeWidth={1.8} aria-hidden="true" />
             <div className="font-semibold">No history yet</div>
             <div className="small">
-              Readings are stored every minute as the Pi reports — come back after the first samples arrive.
+              Readings are stored every minute as the board reports — come back after the first samples arrive.
             </div>
           </div>
         ) : (

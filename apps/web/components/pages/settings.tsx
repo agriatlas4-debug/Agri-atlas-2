@@ -254,7 +254,7 @@ export function SettingsPage() {
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-foreground/60">Source</dt>
-          <dd className="font-medium">API ingest (Pi → server → dashboard)</dd>
+          <dd className="font-medium">API ingest (Board → server → dashboard)</dd>
           <dt className="text-foreground/60">Live feed</dt>
           <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "—"}</dd>
           <dt className="text-foreground/60">Fallback refresh</dt>
@@ -266,7 +266,7 @@ export function SettingsPage() {
         <SheetContent>
           <SheetHeader>
             <SheetTitle>Data source</SheetTitle>
-            <SheetDescription>How this dashboard receives readings from the Pi. Changes save as you edit.</SheetDescription>
+            <SheetDescription>How this dashboard receives readings from the board. Changes save as you edit.</SheetDescription>
           </SheetHeader>
           <SheetBody>
         <form id="srcForm" className="grid grid-cols-1 gap-3" onSubmit={(event) => event.preventDefault()}>
@@ -277,7 +277,7 @@ export function SettingsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="http">API ingest (Pi → server → dashboard)</SelectItem>
+                <SelectItem value="http">API ingest (Board → server → dashboard)</SelectItem>
               </SelectContent>
             </Select>
           </label>
@@ -309,13 +309,13 @@ export function SettingsPage() {
           </label>
         </form>
         <p className="small muted">
-          The Pi posts every reading to the server (<code>POST /api/ingest</code>) and the dashboard reads it back
+          The board posts every reading to the server (<code>POST /api/ingest</code>) and the dashboard reads it back
           over a WebSocket (<code>/api/ws</code>), with SSE (<code>/api/stream</code>) and plain GET as fallbacks.
-          Missing keys show as no data. Run the API on a server the Pi can reach and the dashboard anywhere: the
+          Missing keys show as no data. Run the API on a server the board can reach and the dashboard anywhere: the
           browser only ever talks to the API.
         </p>
         <p className="small muted" style={{ marginTop: 0 }}>
-          Manual controls use your signed-in account (Viewers are read-only). The Pi device connection token is managed
+          Manual controls use your signed-in account (Viewers are read-only). The board's connection token is managed
           by an administrator below.
         </p>
 
@@ -341,7 +341,7 @@ export function SettingsPage() {
             <CardActions className="small muted">Admin only</CardActions>
           </CardHeader>
           <p className="small muted" style={{ marginTop: 0 }}>
-            This token lets the Raspberry Pi post readings to this server. Keep it secret. When you rotate it, update the Pi
+            This token lets the board post readings to this server. Keep it secret. When you rotate it, update the board
             <code> AGRI_INGEST_TOKEN</code> (or <code>--token</code>) to the new value.
           </p>
           <div className="small" style={{ marginBottom: 10 }}>
@@ -383,7 +383,7 @@ export function SettingsPage() {
                 </span>
               }
               title="Remove app-managed device token?"
-              description="Removes the token stored in the app database. If AGRI_INGEST_TOKEN is set on the server, that env token will still be used. The Pi will be rejected if no token remains configured."
+              description="Removes the token stored in the app database. If AGRI_INGEST_TOKEN is set on the server, that env token will still be used. The board will be rejected if no token remains configured."
               confirmLabel="Remove token"
               variant="destructive"
               size="default"
@@ -410,7 +410,7 @@ export function SettingsPage() {
         <DialogContent>
           <DialogTitle>New device token</DialogTitle>
           <DialogDescription>
-            Shown once — copy it now and update the Pi in <code>/etc/agri-atlas/agent.env</code>. The old token
+            Shown once — copy it now and update the board in <code>/etc/agri-atlas/agent.env</code>. The old token
             stops working immediately.
           </DialogDescription>
           <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12 }}>
