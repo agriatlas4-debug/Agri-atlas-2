@@ -124,6 +124,19 @@ def guest_login() -> Any:
     return _session_response({"ok": True, "authenticated": True, "user": account}, session_token, csrf_token)
 
 
+@bp.get("/guest-details")
+def guest_details() -> Any:
+    """Validated guest-account details for the public /share/link page."""
+    token = request.args.get("token")
+    if not isinstance(token, str) or not token.strip():
+        return jsonify({"ok": False, "error": "Guest access token is required."}), 400
+    try:
+        details = get_auth().guest_token_details(token)
+    except AuthError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    return jsonify({"ok": True, **details})
+
+
 @bp.route("/guest-token", methods=["GET", "POST", "DELETE"])
 def guest_token() -> Any:
     """Admin-only management of the read-only guest access token."""
@@ -137,7 +150,12 @@ def guest_token() -> Any:
         return jsonify({"ok": True, **auth.guest_token_status()})
     if request.get_json(silent=True) is not None and not isinstance(request.get_json(silent=True), dict):
         return jsonify({"ok": False, "error": "Expected a JSON object body."}), 400
-    created = auth.create_guest_token()
+    created = auth.create_guest_token(
+        shared_by={
+            "name": g.auth_user.get("name"),
+            "email": g.auth_user.get("email"),
+        }
+    )
     return jsonify({"ok": True, **created}), 201
 
 

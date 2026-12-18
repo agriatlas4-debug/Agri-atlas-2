@@ -16,7 +16,7 @@ const AUTH_PATHS = new Set(["/auth/sign-in", "/auth/create-account", "/auth/forg
  * Public pages, rendered bare: no session, no app shell. "/" is the exported
  * index.html (the landing page) and /landing is its old alias.
  */
-const PUBLIC_PATHS = new Set(["/", "/landing"]);
+const PUBLIC_PATHS = new Set(["/", "/landing", "/guest", "/share/link"]);
 
 /** Where a signed-in user belongs: the dashboard home. */
 const DASHBOARD_HOME = "/overview";

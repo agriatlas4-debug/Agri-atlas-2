@@ -575,16 +575,21 @@ class AuthService:
             return {"configured": False, "expires_at": None}
         return {"configured": True, "expires_at": str(record["expires_at"])}
 
-    def create_guest_token(self) -> dict[str, Any]:
+    def create_guest_token(self, *, shared_by: dict[str, Any] | None = None) -> dict[str, Any]:
         """Issue a fresh read-only guest token; the previous one stops working."""
         token = secrets.token_urlsafe(32)
         now = _now()
         expires = now + timedelta(hours=GUEST_TOKEN_TTL_HOURS)
-        record = {
+        record: dict[str, Any] = {
             "hash": _token_hash(token),
             "created_at": _stamp(now),
             "expires_at": _stamp(expires),
         }
+        if shared_by is not None:
+            record["shared_by"] = {
+                "name": str(shared_by.get("name") or "").strip()[:120],
+                "email": str(shared_by.get("email") or "").strip()[:320],
+            }
         self.store.set_config_value(GUEST_TOKEN_KEY, json.dumps(record))
         return {"token": token, "expires_at": _stamp(expires)}
 
@@ -647,8 +652,8 @@ class AuthService:
                 raise AuthError("Could not prepare guest access.", 500)
         return _public_account(row)
 
-    def guest_login(self, token: object) -> dict[str, Any]:
-        """Return the Guest account for a valid, unexpired guest token."""
+    def _validate_guest_token(self, token: object) -> dict[str, Any]:
+        """Return the stored token record when ``token`` is valid and unexpired."""
         if not isinstance(token, str):
             raise AuthError("This guest link is invalid or has expired.", 401)
         raw = token.strip()
@@ -661,7 +666,25 @@ class AuthService:
             or not hmac.compare_digest(str(record["hash"]), _token_hash(raw))
         ):
             raise AuthError("This guest link is invalid or has expired.", 401)
+        return record
+
+    def guest_login(self, token: object) -> dict[str, Any]:
+        """Return the Guest account for a valid, unexpired guest token."""
+        self._validate_guest_token(token)
         return self._guest_account()
+
+    def guest_token_details(self, token: object) -> dict[str, Any]:
+        """Public share-page details for a valid guest token (no session created)."""
+        record = self._validate_guest_token(token)
+        shared_by = record.get("shared_by")
+        if not isinstance(shared_by, dict):
+            shared_by = None
+        return {
+            "user": self._guest_account(),
+            "created_at": str(record.get("created_at") or "") or None,
+            "expires_at": str(record.get("expires_at") or ""),
+            "shared_by": shared_by,
+        }
 
     def create_invite(self, *, email: object, role: object, created_by: int) -> dict[str, Any]:
         if not isinstance(email, str) or not isinstance(role, str):
@@ -765,6 +788,9 @@ def register_auth_guards(app) -> None:
         if path.startswith("/api/auth/"):
             if path in {"/api/auth/session"}:
                 return None
+            if path == "/api/auth/guest-details" and request.method in {"GET", "HEAD"}:
+                # The share page validates the guest token inside the handler.
+                return None
             if path in {
                 "/api/auth/login",
                 "/api/auth/register",
@@ -832,9 +858,9 @@ def register_auth_guards(app) -> None:
                 return redirect("/overview")
             return None
 
-        if path == "/guest":
-            # The guest landing page exchanges a link token for a Guest session
-            # in the browser, so it must load before that session exists.
+        if path in {"/guest", "/share/link"}:
+            # The guest landing and share pages exchange/look up a link token
+            # in the browser, so they must load before a session exists.
             return None
 
         if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:

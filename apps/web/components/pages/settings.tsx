@@ -153,7 +153,7 @@ export function SettingsPage() {
   };
 
   const guestLink = guestToken
-    ? `${origin || (typeof window !== "undefined" ? window.location.origin : "")}/guest/?token=${encodeURIComponent(guestToken)}`
+    ? `${origin || (typeof window !== "undefined" ? window.location.origin : "")}/share/link/?token=${encodeURIComponent(guestToken)}`
     : "";
 
   // Generate a device token (hidden - only shows status)
@@ -524,8 +524,8 @@ export function SettingsPage() {
               <DialogContent>
                 <DialogTitle>Guest access link</DialogTitle>
                 <DialogDescription>
-                  Scan the QR code with a phone camera or send this link to your guest. Opening it signs them in to
-                  the dashboard read-only as a Guest.
+                  Scan the QR code with a phone camera or open the share page with your guest. It shows the guest
+                  user details and lets them enter the dashboard read-only as a Guest.
                 </DialogDescription>
                 <div
                   style={{
@@ -573,7 +573,7 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => window.open(guestLink, "_blank", "noopener,noreferrer")}
                   >
-                    Open link
+                    Open share page
                   </Button>
                   <Button variant="primary" type="button" onClick={() => setGuestSheetOpen(false)}>
                     Done

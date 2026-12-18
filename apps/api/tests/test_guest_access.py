@@ -147,3 +147,47 @@ def test_guest_page_is_public(anon_client, settings):
     response = anon_client.get("/guest/")
     assert response.status_code == 200
     assert b"Guest access" in response.data
+
+
+def test_share_link_page_is_public(anon_client, settings):
+    share_page = settings.static_dir / "share" / "link"
+    share_page.mkdir(parents=True)
+    (share_page / "index.html").write_text("<h1>Share guest link</h1>", encoding="utf-8")
+
+    response = anon_client.get("/share/link/")
+    assert response.status_code == 200
+    assert b"Share guest link" in response.data
+
+
+def test_guest_details_are_public_only_for_valid_token(client, app, anon_client):
+    created = client.post("/api/auth/guest-token").get_json()
+
+    # Public GET (no session, no Origin header, like a browser address bar).
+    response = app.test_client().get("/api/auth/guest-details", query_string={"token": created["token"]})
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["ok"] is True
+    assert payload["user"]["name"] == "Guest visitor"
+    assert payload["user"]["role"] == "Guest"
+    assert payload["user"]["email"] == "guest@agri-atlas.local"
+    assert payload["user"]["active"] is True
+    assert payload["expires_at"] == created["expires_at"]
+    assert payload["shared_by"] == {"name": "Test Admin", "email": "tester@example.com"}
+    assert "hash" not in payload
+    assert "token" not in payload
+    assert "agri_session" not in response.headers.get("Set-Cookie", "")
+
+    missing = anon_client.get("/api/auth/guest-details")
+    assert missing.status_code == 400
+    assert missing.get_json()["ok"] is False
+
+    wrong = anon_client.get("/api/auth/guest-details", query_string={"token": "not-a-real-token"})
+    assert wrong.status_code == 401
+    assert wrong.get_json()["error"] == "This guest link is invalid or has expired."
+
+    oversized = anon_client.get("/api/auth/guest-details", query_string={"token": "x" * 513})
+    assert oversized.status_code == 401
+
+    client.delete("/api/auth/guest-token")
+    revoked = anon_client.get("/api/auth/guest-details", query_string={"token": created["token"]})
+    assert revoked.status_code == 401

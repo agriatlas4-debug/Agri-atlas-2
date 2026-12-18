@@ -621,6 +621,7 @@ export const API = {
   authSession: "/api/auth/session",
   authLogin: "/api/auth/login",
   authGuest: "/api/auth/guest",
+  authGuestDetails: "/api/auth/guest-details",
   authGuestToken: "/api/auth/guest-token",
   authRegister: "/api/auth/register",
   authLogout: "/api/auth/logout",

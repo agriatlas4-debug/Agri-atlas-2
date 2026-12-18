@@ -79,6 +79,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (
       res.status === 401 &&
       path !== API.authGuest &&
+      !path.startsWith(API.authGuestDetails) &&
       !path.startsWith("/api/auth/login") &&
       !path.startsWith("/api/auth/register") &&
       !(path === API.actuators && method === "POST") &&
@@ -149,6 +150,24 @@ export interface CreatedGuestToken {
   expires_at: string;
 }
 
+export interface GuestLinkUser {
+  id: number;
+  user_id: number;
+  name: string;
+  username: string;
+  email: string;
+  role: string;
+  active: boolean;
+}
+
+export interface GuestLinkDetails {
+  ok: boolean;
+  user: GuestLinkUser;
+  created_at: string | null;
+  expires_at: string;
+  shared_by: { name: string; email: string } | null;
+}
+
 export const fetchAuthSession = () => request<AuthSession>(API.authSession);
 
 export const fetchDeviceTokenStatus = () => request<DeviceTokenStatus>("/api/auth/device-token");
@@ -162,6 +181,9 @@ export const signIn = (identifier: string, password: string) =>
 
 export const signInAsGuest = (token: string) =>
   request<AuthSession>(API.authGuest, jsonBody({ token }));
+
+export const fetchGuestDetails = (token: string) =>
+  request<GuestLinkDetails>(`${API.authGuestDetails}?token=${encodeURIComponent(token)}`);
 
 export const fetchGuestTokenStatus = () => request<GuestTokenStatus>(API.authGuestToken);
 
