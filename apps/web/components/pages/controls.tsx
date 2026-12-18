@@ -619,7 +619,7 @@ export function ControlsPage() {
           actuators and alerts; changes are applied to the next reading immediately.
         </p>
 
-        <div className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-line bg-bg px-3 py-3">
+        <div className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-line bg-bg px-3 py-2">
           <label className="f w-full sm:w-[220px]">
             Crop being grown
             <Select
@@ -627,7 +627,7 @@ export function ControlsPage() {
               onValueChange={(value) => void changeCrop(value)}
               disabled={readOnly || cropBusy || !rulesLoaded}
             >
-              <SelectTrigger icon={Sprout} aria-label="Crop being grown">
+              <SelectTrigger icon={Sprout} aria-label="Crop being grown" className="h-11">
                 <SelectValue placeholder="Choose crop" />
               </SelectTrigger>
               <SelectContent>
