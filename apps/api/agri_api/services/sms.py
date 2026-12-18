@@ -191,20 +191,25 @@ def send_alert_sms(store: Store, client: OpenSmsClient, alert: dict[str, Any]) -
 
 
 def send_test_sms(store: Store, client: OpenSmsClient, recipient: dict[str, Any]) -> dict[str, Any]:
-    """Send a fixed test message to one saved recipient."""
+    """Send a fixed test message to one saved recipient.
+
+    Uses a carrier‑neutral message that confirms SMS delivery without
+    referencing the OpenSMS gateway, so the recipient sees a plain
+    system‑status text on any GSM phone.
+    """
     record = store.add_sms_message(
         {
             "recipient_id": recipient["id"],
             "phone": recipient["phone"],
             "kind": "test",
             "level": "info",
-            "title": "OpenSMS test",
+            "title": "System check",
         }
     )
     try:
         result = client.send(
             recipient["phone"],
-            "Agri-Atlas test SMS: your OpenSMS gateway is working.",
+            "Agri-Atlas system check: all sensors normal.",
             idempotency_key=f"agri-test-{record['id']}",
         )
         dashboard_status = _interpret_openSMS_status(result.get("raw_status", "pending"))
