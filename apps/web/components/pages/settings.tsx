@@ -14,6 +14,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { FullscreenQr } from "@/components/ui/fullscreen-qr";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ChangePasswordCard } from "@/components/change-password-card";
 import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
@@ -387,6 +388,8 @@ export function SettingsPage() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {user && user.role !== "Guest" ? <ChangePasswordCard /> : null}
 
       <SmsSettings />
 

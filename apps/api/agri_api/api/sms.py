@@ -10,7 +10,7 @@ from typing import Any
 
 from flask import Blueprint, abort, jsonify, request
 
-from ..context import get_auth, get_sms, get_store
+from ..context import get_sms, get_store
 from ..services.db import INTEGRITY_ERROR
 from ..services.sms import SmsError, send_password_reset_sms, send_test_sms
 from ..services.validation import parse_query_int, require_number
@@ -151,43 +151,5 @@ def password_reset_validate() -> Any:
             error=None,
         )
         return jsonify({"ok": True, "message": "Token validated. You can now set a new password."})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
-
-
-@bp.post("/change-password")
-def change_password() -> Any:
-    """Change the signed-in user's password.
-
-    Requires the current password and a new password. The user must be logged in
-    (have an active session). After changing the password, the user's session
-    remains valid, but all other sessions for the account are signed out.
-
-    Request JSON body:
-    {
-        "current_password": "current password",
-        "new_password": "new password"
-    }
-    """
-    data = _body()
-    current_password = data.get("current_password")
-    new_password = data.get("new_password")
-    
-    if not current_password or not new_password:
-        return jsonify({"ok": False, "error": "Current and new passwords are required"}), 400
-    
-    try:
-        # Get the authenticated user's account ID
-        user = get_auth().get_user()
-        if not user:
-            return jsonify({"ok": False, "error": "Not authenticated"}), 401
-        
-        # Use the store's change_password method
-        get_store().change_password(
-            account_id=user["id"],
-            current_password=current_password,
-            new_password=new_password,
-        )
-        return jsonify({"ok": True, "message": "Password changed successfully"})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400

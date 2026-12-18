@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, Mail, Plus, RotateCcw, ShieldCheck, UserPlus, UserRound, UsersRound } from "lucide-react";
 import type { TeamUser } from "@agri/contracts";
 
+import { ChangePasswordCard } from "@/components/change-password-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,7 +32,6 @@ import {
 } from "@/components/ui/sheet";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import {
-  changePassword,
   createInvite,
   fetchInvites,
   resetUserPassword,
@@ -46,7 +46,6 @@ import { useFarm } from "@/state/farm-provider";
 /** Member roles, in the order the API lists them. Shared by both selects. */
 const ROLES = ["Field operator", "Agronomist", "Admin", "Viewer"] as const;
 
-type PasswordField = "currentPassword" | "newPassword" | "confirmPassword";
 type ResetField = "resetPassword" | "resetConfirm";
 
 export function UsersPage() {
@@ -64,15 +63,6 @@ export function UsersPage() {
   const [inviteBusy, setInviteBusy] = useState(false);
   const [errors, setErrors] = useState<Errors<"name" | "email">>({});
   const [inviteErrors, setInviteErrors] = useState<Errors<"invite-email">>({});
-
-  /* Change own password */
-  const passwordFormRef = useRef<HTMLFormElement>(null);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordErrors, setPasswordErrors] = useState<Errors<PasswordField>>({});
-  const [passwordFormError, setPasswordFormError] = useState("");
-  const [passwordBusy, setPasswordBusy] = useState(false);
 
   /* Admin: set a new password for a team member */
   const resetFormRef = useRef<HTMLFormElement>(null);
@@ -170,46 +160,6 @@ export function UsersPage() {
       toast(restoring ? `${member.name} can sign in again` : `${member.name} is disabled`);
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not update access");
-    }
-  }
-
-  async function submitPasswordChange(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const next: Errors<PasswordField> = {
-      currentPassword: requiredText(currentPassword, "Current password", 128),
-      newPassword: passwordError(newPassword),
-      confirmPassword: requiredText(confirmPassword, "Confirm password", 128),
-    };
-    if (!next.newPassword && currentPassword && newPassword === currentPassword) {
-      next.newPassword = "Choose a password that is different from your current one.";
-    }
-    if (!next.confirmPassword && newPassword !== confirmPassword) {
-      next.confirmPassword = "Passwords do not match.";
-    }
-    setPasswordErrors(next);
-    setPasswordFormError("");
-    if (Object.values(next).some(Boolean)) {
-      focusFirstError(passwordFormRef.current, next);
-      return;
-    }
-    setPasswordBusy(true);
-    try {
-      await changePassword(currentPassword, newPassword);
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPasswordErrors({});
-      toast("Password updated. Other sessions were signed out.");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not update password.";
-      if (message.toLowerCase().includes("current password")) {
-        setPasswordErrors((current) => ({ ...current, currentPassword: message }));
-        focusFirstError(passwordFormRef.current, { currentPassword: message });
-      } else {
-        setPasswordFormError(message);
-      }
-    } finally {
-      setPasswordBusy(false);
     }
   }
 
@@ -486,90 +436,7 @@ export function UsersPage() {
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <KeyRound size={18} aria-hidden="true" /> Change password
-          </CardTitle>
-        </CardHeader>
-        <p className="small muted mt-0">
-          Update the password for your account{user?.username ? ` (${user.username})` : ""}. Use at least 12 characters.
-          Saving signs out your other sessions.
-        </p>
-        <form
-          id="changePasswordForm"
-          ref={passwordFormRef}
-          className="grid grid-cols-1 gap-3"
-          noValidate
-          onSubmit={(event) => void submitPasswordChange(event)}
-        >
-          <label className="f">
-            Current password{" "}
-            <PasswordInput
-              id="current-password"
-              name="currentPassword"
-              placeholder="Enter your current password"
-              autoComplete="current-password"
-              value={currentPassword}
-              disabled={passwordBusy}
-              aria-invalid={Boolean(passwordErrors.currentPassword)}
-              aria-describedby={passwordErrors.currentPassword ? "current-password-error" : undefined}
-              onChange={(event) => {
-                setCurrentPassword(event.target.value);
-                setPasswordErrors((current) => ({ ...current, currentPassword: undefined }));
-              }}
-            />
-            <FieldError id="current-password-error">{passwordErrors.currentPassword}</FieldError>
-          </label>
-          <label className="f">
-            New password{" "}
-            <PasswordInput
-              id="new-password"
-              name="newPassword"
-              placeholder="At least 12 characters"
-              autoComplete="new-password"
-              value={newPassword}
-              disabled={passwordBusy}
-              aria-invalid={Boolean(passwordErrors.newPassword)}
-              aria-describedby={passwordErrors.newPassword ? "new-password-error" : undefined}
-              onChange={(event) => {
-                setNewPassword(event.target.value);
-                setPasswordErrors((current) => ({ ...current, newPassword: undefined }));
-              }}
-            />
-            <FieldError id="new-password-error">{passwordErrors.newPassword}</FieldError>
-          </label>
-          <label className="f">
-            Confirm new password{" "}
-            <PasswordInput
-              id="confirm-password"
-              name="confirmPassword"
-              placeholder="Re-enter your new password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              disabled={passwordBusy}
-              aria-invalid={Boolean(passwordErrors.confirmPassword)}
-              aria-describedby={passwordErrors.confirmPassword ? "confirm-password-error" : undefined}
-              onChange={(event) => {
-                setConfirmPassword(event.target.value);
-                setPasswordErrors((current) => ({ ...current, confirmPassword: undefined }));
-              }}
-            />
-            <FieldError id="confirm-password-error">{passwordErrors.confirmPassword}</FieldError>
-          </label>
-          {passwordFormError ? (
-            <p className="auth-notice is-error m-0" role="alert">
-              {passwordFormError}
-            </p>
-          ) : null}
-          <div>
-            <Button variant="primary" type="submit" disabled={passwordBusy} aria-busy={passwordBusy}>
-              <KeyRound size={15} aria-hidden="true" />
-              {passwordBusy ? "Saving…" : "Update password"}
-            </Button>
-          </div>
-        </form>
-      </Card>
+      <ChangePasswordCard />
 
       <Sheet
         open={resetTarget !== null}
