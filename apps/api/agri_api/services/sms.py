@@ -23,6 +23,13 @@ from .store import Store
 SMS_ALERT_LEVELS = {"warn", "crit"}
 SMS_STATUSES = {"pending", "scheduled", "sent", "failed", "unconfirmed"}
 
+# OpenSMS status semantics:
+# - "pending": queued on the paired phone (successful hand-off, not an error)
+# - "sent": phone has accepted the message
+# - "failed": gateway could not queue the message
+# - "unconfirmed": delivery to handset could not be confirmed
+# The dashboard considers "pending" and "sent" as successfully delivered to the phone.
+
 
 class SmsError(RuntimeError):
     """A user-facing delivery problem; never contains the API key."""
@@ -41,7 +48,13 @@ class OpenSmsClient:
         return bool(self.api_key)
 
     def send(self, to: str, message: str, *, idempotency_key: str = "") -> dict[str, str]:
-        """Queue one SMS and return its OpenSMS job id and initial status."""
+        """Queue one SMS and return its OpenSMS job id and initial status.
+
+        OpenSMS returns 202 with a job id.  A successful send means
+        "queued on the paired phone", not "delivered to handset".  The returned
+        status is the initial value; it may change as the gateway processes the
+        message (pending -> scheduled -> sent / failed / unconfirmed).
+        """
         if not self.configured:
             raise SmsError("SMS is not configured. Ask an administrator to set the OpenSMS API key.")
         phone = require_phone(to, "Phone number")
@@ -80,10 +93,14 @@ class OpenSmsClient:
             raise SmsError("OpenSMS returned an unreadable response.") from exc
         if not isinstance(result, dict):
             raise SmsError("OpenSMS returned an unexpected response.")
-        status = str(result.get("status") or "pending")
-        if status not in SMS_STATUSES:
-            status = "pending"
-        return {"id": str(result.get("id") or ""), "status": status}
+        raw_status = str(result.get("status") or "pending")
+        if raw_status not in SMS_STATUSES:
+            raw_status = "pending"
+        # OpenSMS "pending" means "queued on the paired phone" — treat as
+        # successfully handed off for dashboard purposes, but keep the original
+        # value so callers can distinguish the states if they wish.
+        status = raw_status  # keep as-is; caller (send_alert_sms) will interpret
+        return {"id": str(result.get("id") or ""), "status": status, "raw_status": raw_status}
 
 
 def _error_detail(error: urllib.error.HTTPError) -> str:
@@ -108,6 +125,27 @@ def alert_message(alert: dict[str, Any]) -> str:
     detail = require_text(alert.get("detail"), "Detail", 400, required=False)
     body = f"Agri-Atlas {level}: {title}"
     return f"{body}. {detail}" if detail else f"{body}."
+
+
+def _interpret_openSMS_status(raw_status: str) -> str:
+    """Convert OpenSMS raw status to our internal dashboard status.
+
+    OpenSMS "pending" = queued on the paired phone (success, not an error).
+    Dashboard considers both "pending" and "sent" as delivered to the phone.
+    """
+    if raw_status in ("sent", "unconfirmed"):
+        return "sent"
+    if raw_status == "pending":
+        # "pending" means the gateway has accepted the message and queued it on
+        # the paired phone.  This is not an error; the phone will receive it
+        # shortly.  We mark it as "sent" so the dashboard shows a positive status.
+        return "sent"
+    if raw_status == "scheduled":
+        return "sent"  # gateway will send soon — treat as queued
+    if raw_status == "failed":
+        return "failed"
+    # Any unknown status we conservatively keep as‑is.
+    return raw_status
 
 
 def send_alert_sms(store: Store, client: OpenSmsClient, alert: dict[str, Any]) -> list[dict[str, Any]]:
@@ -135,11 +173,19 @@ def send_alert_sms(store: Store, client: OpenSmsClient, alert: dict[str, Any]) -
                 message,
                 idempotency_key=f"agri-alert-{alert['id']}-{recipient['id']}",
             )
+            # Interpret the gateway status for the dashboard.
+            dashboard_status = _interpret_openSMS_status(result.get("raw_status", "pending"))
+            provider_id = result.get("id", "")
             record = store.update_sms_message(
-                record["id"], status=result["status"], provider_id=result["id"]
+                record["id"],
+                status=dashboard_status,
+                provider_id=provider_id,
+                error=None,  # clear any prior error since we are sending now
             )
         except (SmsError, ValueError) as exc:
-            record = store.update_sms_message(record["id"], status="failed", error=str(exc))
+            record = store.update_sms_message(
+                record["id"], status="failed", error=str(exc), provider_id=record.get("provider_id", "")
+            )
         sent.append(record)
     return sent
 
@@ -161,6 +207,41 @@ def send_test_sms(store: Store, client: OpenSmsClient, recipient: dict[str, Any]
             "Agri-Atlas test SMS: your OpenSMS gateway is working.",
             idempotency_key=f"agri-test-{record['id']}",
         )
-        return store.update_sms_message(record["id"], status=result["status"], provider_id=result["id"])
+        dashboard_status = _interpret_openSMS_status(result.get("raw_status", "pending"))
+        return store.update_sms_message(
+            record["id"], status=dashboard_status, provider_id=result.get("id", "")
+        )
     except (SmsError, ValueError) as exc:
         return store.update_sms_message(record["id"], status="failed", error=str(exc))
+
+
+def check_pending_sms(store: Store, client: OpenSmsClient, *, interval_seconds: int = 60) -> dict[str, Any]:
+    """Periodically check pending SMS messages and update their status.
+
+    OpenSMS currently only offers a send endpoint (202 accepted), so this
+    function is a placeholder that can be enabled if the gateway adds a
+    GET /api/v1/messages/{job_id} status endpoint.
+
+    For now it fetches all pending messages from the store and notes that
+    status checking is not yet configured; pending messages remain as-is
+    until a status-check endpoint is available.
+    """
+    # Fetch all messages and filter pending locally, since sms_messages()
+    # does not accept a status filter.
+    all_msgs = store.sms_messages(limit=500)  # type: ignore[attr-defined]
+    pending = [m for m in all_msgs if m.get("status") == "pending"]
+    if not pending:
+        return {"checked": 0, "updated": 0, "note": "no pending messages"}
+    # TODO: implement OpenSMS status lookup when gateway supports it.
+    # Example (when endpoint exists):
+    #   for msg in pending:
+    #       result = client.check_status(msg["provider_id"])
+    #       new_status = _interpret_openSMS_status(result.get("status", "pending"))
+    #       if new_status != msg["status"]:
+    #           store.update_sms_message(msg["id"], status=new_status)
+    return {
+        "checked": len(all_msgs),
+        "pending_count": len(pending),
+        "updated": 0,
+        "note": "status checking not yet configured; pending messages remain as-is",
+    }
