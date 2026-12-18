@@ -17,6 +17,7 @@ import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
 import { Clock, Database, Link2, Palette, Pencil, QrCode, Ruler, Sprout, UserRound, UsersRound } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 
 import {
@@ -523,8 +524,29 @@ export function SettingsPage() {
               <DialogContent>
                 <DialogTitle>Guest access link</DialogTitle>
                 <DialogDescription>
-                  Send this link to your guest. Opening it signs them in to the dashboard read-only as a Guest.
+                  Scan the QR code with a phone camera or send this link to your guest. Opening it signs them in to
+                  the dashboard read-only as a Guest.
                 </DialogDescription>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    marginTop: 14,
+                    padding: 12,
+                    background: "#ffffff",
+                    border: "1px solid var(--border, #e5e7eb)",
+                    borderRadius: 8,
+                  }}
+                >
+                  <QRCodeSVG
+                    value={guestLink}
+                    size={200}
+                    level="M"
+                    marginSize={0}
+                    title="Guest access QR code"
+                    aria-label="Guest access QR code"
+                  />
+                </div>
                 <div
                   className="code"
                   style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}
