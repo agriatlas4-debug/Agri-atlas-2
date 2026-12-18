@@ -111,6 +111,23 @@ def test_forecaster_uses_persistence_until_warmup_then_model():
     assert any(p["1h"] != p["now"] for p in full["forecast"].values())
 
 
+def test_forecaster_skips_targets_and_faults_for_missing_soil_probe():
+    pytest.importorskip("lightgbm")
+    pf = _load("forecast", "predict_forecast")
+    forecaster = pf.Forecaster()
+
+    frame = _sensor_frame(48)
+    for channel in ("soilTemp", "moist", "ph", "ec", "soilO2"):
+        frame[channel] = np.nan
+    out = forecaster.run(frame)
+
+    assert out["ok"] is True
+    assert set(out["forecast"]) == {"airTemp", "rh"}
+    for point in out["forecast"].values():
+        assert all(np.isfinite(value) for value in point.values())
+    assert all(fault["sensor"] not in {"soilTemp", "moist"} for fault in out["sensor_faults"])
+
+
 def test_residual_fault_requires_sustained_samples():
     pytest.importorskip("pandas")
     pf = _load("forecast", "predict_forecast")

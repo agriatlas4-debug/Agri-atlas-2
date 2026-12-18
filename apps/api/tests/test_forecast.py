@@ -1,6 +1,8 @@
 import csv
 import datetime as dt
 
+import pytest
+
 from agri_api.config import CSV_FIELDS
 
 SETTING = {"airTemp": 20.0, "rh": 62.0, "co2": 700.0, "soilTemp": 17.0, "moist": 55.0}
@@ -80,6 +82,52 @@ def test_forecast_history_types_absent_channels_as_float(runtime, ingest):
         assert history[channel].isna().all()
         assert history[channel].dtype != object
     assert [c for c in history.columns if history[c].dtype == object] == []
+
+
+def test_forecast_history_uses_rows_without_a_soil_probe(runtime, ingest):
+    """The fitted probe measures NPK only: moist/soilTemp stay null, but the
+    DHT11/MQ135 rows still form a usable history."""
+    readings = {
+        "airTemp": 20.0,
+        "rh": 62.0,
+        "co2": 700.0,
+        "soilTemp": None,
+        "moist": None,
+        "ph": None,
+        "ec": None,
+        "n": None,
+        "p": None,
+        "k": None,
+    }
+    for stamp in frames(5):
+        ingest(readings=readings, ts=stamp)
+
+    history = runtime.forecast_history()
+    assert len(history) == 5
+    assert history["airTemp"].notna().all()
+    assert history["rh"].notna().all()
+    assert history["soilTemp"].isna().all()
+    assert history["moist"].isna().all()
+
+
+def test_forecast_returns_partial_targets_when_soil_probe_is_missing(client, ingest):
+    pytest.importorskip("lightgbm")
+    readings = {
+        "airTemp": 20.0,
+        "rh": 62.0,
+        "co2": 700.0,
+        "soilTemp": None,
+        "moist": None,
+    }
+    for stamp in frames(40):
+        ingest(readings=readings, ts=stamp)
+
+    response = client.get("/api/forecast")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["ok"] is True
+    assert set(body["forecast"]) == {"airTemp", "rh"}
+    assert "NaN" not in response.get_data(as_text=True)
 
 
 def test_thirteen_ingested_frames_satisfy_the_endpoint(client, runtime, ingest, monkeypatch):

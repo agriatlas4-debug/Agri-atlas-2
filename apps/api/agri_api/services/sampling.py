@@ -218,23 +218,27 @@ class Runtime:
 
         Rows without sensor values are useless to the model (the tracked CSV is
         mostly empty bootstrap rows), so null filters run before the two sources
-        are compared, not after.
+        are compared, not after. Air temperature and humidity are the core
+        channels the climate hardware always reports; a missing soil probe only
+        removes the soil targets from the forecast, not the whole history.
         """
-        needed = ["airTemp", "rh", "co2", "soilTemp", "moist"]
+        needed = ["airTemp", "rh"]
 
         def usable(frame: pd.DataFrame) -> pd.DataFrame:
             if frame is None or frame.empty:
                 return pd.DataFrame()
             frame = frame.copy()
             frame["ts"] = pd.to_datetime(frame["ts"])
-            # A channel with no sensor (soilO2, ph, ec) is NULL in every stored
-            # row, so pandas types that column as object and LightGBM refuses
-            # the whole frame ("pandas dtypes must be int, float or bool").
-            # Coerce every measurement column once: real values stay numbers,
-            # absent ones become NaN, which the models accept.
+            # A channel with no sensor (soilO2, ph, ec, soilTemp, moist) is NULL
+            # in every stored row, so pandas types that column as object and
+            # LightGBM refuses the whole frame ("pandas dtypes must be int,
+            # float or bool"). Coerce every measurement column once: real values
+            # stay numbers, absent ones become NaN, which the models accept.
             measurements = [c for c in frame.columns if c != "ts"]
             if measurements:
                 frame[measurements] = frame[measurements].apply(pd.to_numeric, errors="coerce")
+            if any(c not in frame.columns for c in needed):
+                return pd.DataFrame()
             columns = [c for c in needed if c in frame.columns]
             before = len(frame)
             frame = frame.dropna(subset=columns)

@@ -22,7 +22,7 @@ def forecast() -> Any:
                         "ok": False,
                         "error": (
                             f"Not enough real sensor history yet: {len(history)} of 13 required samples. "
-                            "Waiting for airTemp, rh, co2, soilTemp and moisture to report."
+                            "Waiting for air temperature and humidity to report."
                         ),
                     }
                 ),

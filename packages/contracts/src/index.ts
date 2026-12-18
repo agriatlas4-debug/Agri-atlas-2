@@ -227,7 +227,8 @@ export type ForecastResponse =
       ok: true;
       ts: string;
       stage: number;
-      forecast: Record<ForecastTarget, ForecastPoint>;
+      /** Only targets with a current reading (e.g. no soil probe => no moist/soilTemp). */
+      forecast: Partial<Record<ForecastTarget, ForecastPoint>>;
       warnings: ForecastWarning[];
       sensor_faults: SensorFault[];
       /** `persistence` means fewer than 3 h of history: 1 h/3 h repeat `now`. */

@@ -624,6 +624,18 @@ export function AiCard() {
         <TBody>
           {keys.map((key) => {
             const f = ai.forecast[key];
+            if (!f) {
+              return (
+                <TR key={key}>
+                  <TD>
+                    <b>{P[key]!.label}</b>
+                  </TD>
+                  <TD colSpan={3} className="small muted">
+                    No data — sensor not reporting
+                  </TD>
+                </TR>
+              );
+            }
             return (
               <TR key={key}>
                 <TD>
