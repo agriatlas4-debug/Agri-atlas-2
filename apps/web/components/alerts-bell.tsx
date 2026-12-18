@@ -37,7 +37,7 @@ export function AlertsBell() {
     <>
       <button
         type="button"
-        className="relative inline-flex size-10 cursor-pointer appearance-none items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-2"
+        className="relative inline-flex size-11 cursor-pointer appearance-none items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-2 transition-colors hover:bg-bg hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-2"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -45,7 +45,10 @@ export function AlertsBell() {
       >
         <Bell size={19} strokeWidth={1.7} aria-hidden="true" />
         {unread > 0 ? (
-          <span className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--crit)] px-1 text-[11px] font-bold text-white">
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-crit px-1 text-[11px] font-bold text-white"
+          >
             {unread > 99 ? "99+" : unread}
           </span>
         ) : null}

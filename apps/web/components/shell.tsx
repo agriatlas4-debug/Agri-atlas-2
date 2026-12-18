@@ -7,8 +7,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { LogOut } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LogOut, X } from "lucide-react";
 
 import { AlertsBell } from "@/components/alerts-bell";
 import { DashboardSkeleton } from "@/components/skeletons";
@@ -47,6 +47,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [clock, setClock] = useState("");
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     document.title = `${active.label} — Agri-Atlas`;
@@ -67,12 +69,40 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!open) return;
+
+    // Drawer open: keep the page behind from scrolling, move focus into the
+    // drawer, close on Escape and hand focus back to the menu trigger.
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      window.requestAnimationFrame(() => menuButtonRef.current?.focus());
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+
+    // Rotating to a wide layout retires the drawer state.
+    const desktop = window.matchMedia("(min-width: 901px)");
+    const onBreakpoint = (event: MediaQueryListEvent) => {
+      if (event.matches) setOpen(false);
+    };
+    desktop.addEventListener("change", onBreakpoint);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", onBreakpoint);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  const closeMenu = () => {
+    setOpen(false);
+    window.requestAnimationFrame(() => menuButtonRef.current?.focus());
+  };
 
   const day = dayNow(settings.planting);
   const stage = stageNow(settings.planting);
@@ -94,15 +124,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className={`app${open ? " open" : ""}`} id="app">
       <aside className="side" id="side" aria-label="Main navigation">
-        <Link className="brand" href="/overview" aria-label="Agri-Atlas dashboard" prefetch={false}>
-          <span className="brand-mark">{BRAND_MARK}</span>
-          <div>
-            <div className="brand-name">
-              AGRI-<span>ATLAS</span>
+        <div className="side-head">
+          <Link className="brand" href="/overview" aria-label="Agri-Atlas dashboard" prefetch={false}>
+            <span className="brand-mark">{BRAND_MARK}</span>
+            <div>
+              <div className="brand-name">
+                AGRI-<span>ATLAS</span>
+              </div>
+              <div className="brand-sub">Farm &amp; field mapping</div>
             </div>
-            <div className="brand-sub">Farm &amp; field mapping</div>
-          </div>
-        </Link>
+          </Link>
+          <button
+            ref={closeButtonRef}
+            className="side-close"
+            type="button"
+            aria-label="Close menu"
+            onClick={closeMenu}
+          >
+            <X size={18} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </div>
         <nav className="nav" id="nav" aria-label="Sections">
           {PAGES.map((page) => (
             <Link
@@ -137,14 +178,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       </aside>
-      <div className="scrim" id="scrim" onClick={() => setOpen(false)} />
-      <div className="main">
+      <div className="scrim" id="scrim" aria-hidden="true" onClick={closeMenu} />
+      <div className="main" id="main" inert={open ? true : undefined}>
         <header className="top" id="topbar">
           <button
+            ref={menuButtonRef}
             className="menu-btn"
             id="menuBtn"
             type="button"
-            aria-label="Open menu"
+            aria-label={open ? "Close menu" : "Open menu"}
             aria-controls="side"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}

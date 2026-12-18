@@ -21,6 +21,38 @@
   padding: 18px 14px;
 }
 
+.side-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.side-close {
+  display: none;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: 4px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, .06);
+  color: var(--on-deep);
+  cursor: pointer;
+}
+
+.side-close:hover {
+  border-color: rgba(255, 255, 255, .32);
+  background: rgba(255, 255, 255, .12);
+}
+
+.side a:focus-visible,
+.side button:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -28,6 +60,7 @@
   padding: 4px 6px 22px;
   color: var(--on-deep);
   text-decoration: none;
+  min-width: 0;
 }
 
 .brand-mark {
@@ -69,10 +102,11 @@
   align-items: center;
   gap: 12px;
   width: 100%;
+  min-height: 44px;
   border: 0;
   background: none;
   color: var(--on-deep);
-  padding: 10px 12px;
+  padding: 11px 12px;
   border-radius: var(--r-md);
   cursor: pointer;
   text-align: left;
@@ -132,7 +166,16 @@
 }
 
 .side-account-copy {
+  flex: 1;
   min-width: 0;
+}
+
+.side-account-copy b,
+.side-account-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .side-account small {
@@ -144,10 +187,10 @@
 .side-logout {
   display: flex;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 10px;
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: var(--r-sm);
   background: transparent;
@@ -185,11 +228,20 @@
 
 .menu-btn {
   display: none;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
   border: 0;
-  background: none;
-  padding: 6px;
-  cursor: pointer;
   border-radius: 8px;
+  background: none;
+  padding: 0;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.menu-btn:hover {
+  background: var(--bg);
 }
 
 .top h1 {
@@ -307,6 +359,10 @@
   }
 
   .menu-btn {
+    display: inline-grid;
+  }
+
+  .side-close {
     display: inline-grid;
   }
 

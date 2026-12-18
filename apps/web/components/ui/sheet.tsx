@@ -37,9 +37,9 @@ export function SheetContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close panel"
-          className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-2 hover:bg-black/5"
+          className="absolute top-2.5 right-2.5 inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-2 transition-colors hover:bg-black/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-2"
         >
-          <X size={16} strokeWidth={2} aria-hidden="true" />
+          <X size={18} strokeWidth={1.9} aria-hidden="true" />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
@@ -47,7 +47,7 @@ export function SheetContent({
 }
 
 export function SheetHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("border-b border-line px-5 pt-5 pb-4", className)} {...props} />;
+  return <div className={cn("border-b border-line pt-5 pr-14 pb-4 pl-5", className)} {...props} />;
 }
 
 export function SheetTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
