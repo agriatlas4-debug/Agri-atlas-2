@@ -23,7 +23,7 @@ from . import db, rules
 from .validation import require_bool, require_email, require_enum, require_iso_date, require_number, require_phone, require_text
 
 LEVELS = {"info", "good", "warn", "crit"}
-USER_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer"}
+USER_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer", "Guest"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS readings (

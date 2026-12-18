@@ -18,7 +18,7 @@ from .store import Store
 
 AUTH_COOKIE = "agri_session"
 SESSION_TTL = 12 * 60 * 60
-VALID_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer"}
+VALID_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer", "Guest"}
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _EMAIL = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,190}\.[^@\s]{2,63}$")
 _USERNAME = re.compile(r"^[a-z0-9._-]{3,24}$")
