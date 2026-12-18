@@ -78,6 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     if (
       res.status === 401 &&
+      path !== API.authGuest &&
       !path.startsWith("/api/auth/login") &&
       !path.startsWith("/api/auth/register") &&
       !(path === API.actuators && method === "POST") &&
@@ -136,6 +137,18 @@ export interface DeviceTokenStatus {
   token?: string;
 }
 
+export interface GuestTokenStatus {
+  ok: boolean;
+  configured: boolean;
+  expires_at: string | null;
+}
+
+export interface CreatedGuestToken {
+  ok: boolean;
+  token: string;
+  expires_at: string;
+}
+
 export const fetchAuthSession = () => request<AuthSession>(API.authSession);
 
 export const fetchDeviceTokenStatus = () => request<DeviceTokenStatus>("/api/auth/device-token");
@@ -146,6 +159,17 @@ export const clearDeviceToken = () =>
 
 export const signIn = (identifier: string, password: string) =>
   request<AuthSession>(API.authLogin, jsonBody({ identifier, password }));
+
+export const signInAsGuest = (token: string) =>
+  request<AuthSession>(API.authGuest, jsonBody({ token }));
+
+export const fetchGuestTokenStatus = () => request<GuestTokenStatus>(API.authGuestToken);
+
+export const generateGuestToken = () =>
+  request<CreatedGuestToken>(API.authGuestToken, { method: "POST" });
+
+export const revokeGuestToken = () =>
+  request<GuestTokenStatus>(API.authGuestToken, { method: "DELETE" });
 
 export const registerAccount = (data: {
   firstName: string;

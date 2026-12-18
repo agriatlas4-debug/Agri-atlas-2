@@ -13,6 +13,7 @@ import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { isReadOnlyRole } from "@/lib/account";
 import { tm } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/state/auth-provider";
@@ -22,7 +23,7 @@ export function AlertsBell() {
   const { alerts, ackAlert, ackAllAlerts, clearAlerts } = useFarm();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  const readOnly = user?.role === "Viewer";
+  const readOnly = isReadOnlyRole(user?.role);
   const unread = alerts.filter((alert) => !alert.ack).length;
 
   const act = async (action: () => Promise<void>, fallback: string) => {

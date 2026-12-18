@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
 from collections.abc import Mapping
@@ -19,6 +20,10 @@ from .store import Store
 AUTH_COOKIE = "agri_session"
 SESSION_TTL = 12 * 60 * 60
 VALID_ROLES = {"Admin", "Agronomist", "Field operator", "Viewer", "Guest"}
+READ_ONLY_ROLES = {"Viewer", "Guest"}
+GUEST_TOKEN_TTL_HOURS = 7 * 24
+GUEST_TOKEN_KEY = "guest_token"
+GUEST_EMAIL = "guest@agri-atlas.local"
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _EMAIL = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,190}\.[^@\s]{2,63}$")
 _USERNAME = re.compile(r"^[a-z0-9._-]{3,24}$")
@@ -550,6 +555,114 @@ class AuthService:
             return hmac.compare_digest(supplied, token)
         return (request.remote_addr or "") in LOOPBACK
 
+    # ------------------------------------------------------------ guest access
+
+    def _guest_token_record(self) -> dict[str, Any] | None:
+        raw = self.store.config_value(GUEST_TOKEN_KEY)
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("hash"), str):
+            return None
+        return data
+
+    def guest_token_status(self) -> dict[str, Any]:
+        record = self._guest_token_record()
+        if record is None or str(record.get("expires_at", "")) <= _stamp():
+            return {"configured": False, "expires_at": None}
+        return {"configured": True, "expires_at": str(record["expires_at"])}
+
+    def create_guest_token(self) -> dict[str, Any]:
+        """Issue a fresh read-only guest token; the previous one stops working."""
+        token = secrets.token_urlsafe(32)
+        now = _now()
+        expires = now + timedelta(hours=GUEST_TOKEN_TTL_HOURS)
+        record = {
+            "hash": _token_hash(token),
+            "created_at": _stamp(now),
+            "expires_at": _stamp(expires),
+        }
+        self.store.set_config_value(GUEST_TOKEN_KEY, json.dumps(record))
+        return {"token": token, "expires_at": _stamp(expires)}
+
+    def revoke_guest_token(self) -> None:
+        """Clear the guest token and sign out every active Guest session."""
+        self.store.set_config_value(GUEST_TOKEN_KEY, None)
+        with self.store.connect() as con:
+            con.execute(
+                "DELETE FROM auth_sessions WHERE account_id IN "
+                "(SELECT id FROM auth_accounts WHERE lower(email) = ?)",
+                (GUEST_EMAIL,),
+            )
+
+    def _guest_account(self) -> dict[str, Any]:
+        """The single Guest role account that guest tokens sign in to.
+
+        Created lazily with an unusable random password: guests only ever enter
+        through a token, never through the password sign-in form.
+        """
+        query = self.account_query()
+        with self.store.connect() as con:
+            row = con.execute(query + "WHERE lower(a.email) = ? LIMIT 1", (GUEST_EMAIL,)).fetchone()
+            if row is not None:
+                if str(row["role"]) != "Guest" or not bool(row["active"]):
+                    con.execute(
+                        "UPDATE users SET role = 'Guest', active = 1 WHERE id = ?",
+                        (int(row["user_id"]),),
+                    )
+                    row = con.execute(query + "WHERE a.id = ?", (int(row["id"]),)).fetchone()
+                return _public_account(row)
+        try:
+            with self.store.connect() as con:
+                con.lock_for_write()
+                row = con.execute(query + "WHERE lower(a.email) = ? LIMIT 1", (GUEST_EMAIL,)).fetchone()
+                if row is None:
+                    now = _stamp()
+                    user_id = con.insert_id(
+                        "INSERT INTO users (name, role, email, active) VALUES (?, 'Guest', ?, 1)",
+                        ("Guest visitor", GUEST_EMAIL),
+                    )
+                    username = "guest"
+                    taken = con.execute(
+                        "SELECT 1 FROM auth_accounts WHERE lower(username) = ? LIMIT 1",
+                        (username,),
+                    ).fetchone()
+                    if taken is not None:
+                        username = f"guest-{secrets.token_hex(3)}"
+                    password_hash = generate_password_hash(secrets.token_urlsafe(32), method="scrypt")
+                    account_id = con.insert_id(
+                        "INSERT INTO auth_accounts (user_id, username, email, password_hash, created_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (user_id, username, GUEST_EMAIL, password_hash, now),
+                    )
+                    row = con.execute(query + "WHERE a.id = ?", (account_id,)).fetchone()
+        except db.INTEGRITY_ERROR:
+            # Another request created the Guest account first; reuse it.
+            with self.store.connect() as con:
+                row = con.execute(query + "WHERE lower(a.email) = ? LIMIT 1", (GUEST_EMAIL,)).fetchone()
+            if row is None:
+                raise AuthError("Could not prepare guest access.", 500)
+        return _public_account(row)
+
+    def guest_login(self, token: object) -> dict[str, Any]:
+        """Return the Guest account for a valid, unexpired guest token."""
+        if not isinstance(token, str):
+            raise AuthError("This guest link is invalid or has expired.", 401)
+        raw = token.strip()
+        if not raw or len(raw) > 512:
+            raise AuthError("This guest link is invalid or has expired.", 401)
+        record = self._guest_token_record()
+        if (
+            record is None
+            or str(record.get("expires_at", "")) <= _stamp()
+            or not hmac.compare_digest(str(record["hash"]), _token_hash(raw))
+        ):
+            raise AuthError("This guest link is invalid or has expired.", 401)
+        return self._guest_account()
+
     def create_invite(self, *, email: object, role: object, created_by: int) -> dict[str, Any]:
         if not isinstance(email, str) or not isinstance(role, str):
             raise AuthError("Enter a valid email address and choose a valid account role.")
@@ -655,6 +768,7 @@ def register_auth_guards(app) -> None:
             if path in {
                 "/api/auth/login",
                 "/api/auth/register",
+                "/api/auth/guest",
                 "/api/auth/forgot-password",
                 "/api/auth/reset-password",
             }:
@@ -673,6 +787,7 @@ def register_auth_guards(app) -> None:
             if (
                 path.startswith("/api/auth/invites")
                 or path.startswith("/api/auth/device-token")
+                or path.startswith("/api/auth/guest-token")
                 or path.startswith("/api/auth/users/")
             ) and account["role"] != "Admin":
                 return jsonify({"ok": False, "error": "Administrator access is required."}), 403
@@ -686,7 +801,7 @@ def register_auth_guards(app) -> None:
             if request.method not in {"GET", "HEAD"}:
                 if not service.csrf_valid(csrf_token, request.headers.get("X-Agri-CSRF-Token")):
                     return jsonify({"ok": False, "error": "Your session expired. Refresh and try again."}), 403
-                if account["role"] == "Viewer":
+                if account["role"] in READ_ONLY_ROLES:
                     return jsonify({"ok": False, "error": "This account has read-only access."}), 403
             if (path == "/api/users" or path.startswith("/api/users/") or path == "/api/reset") and account["role"] != "Admin":
                 return jsonify({"ok": False, "error": "Administrator access is required."}), 403
@@ -715,6 +830,11 @@ def register_auth_guards(app) -> None:
         if path in {"/auth/sign-in", "/auth/create-account", "/auth/forgot-password", "/auth/reset-password"}:
             if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is not None:
                 return redirect("/overview")
+            return None
+
+        if path == "/guest":
+            # The guest landing page exchanges a link token for a Guest session
+            # in the browser, so it must load before that session exists.
             return None
 
         if service.resolve_session(request.cookies.get(AUTH_COOKIE))[0] is None:

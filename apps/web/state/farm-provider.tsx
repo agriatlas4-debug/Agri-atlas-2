@@ -208,7 +208,7 @@ function normalizeStock(value: unknown): StockItem[] {
   return out;
 }
 
-const USER_ROLES = ["Admin", "Agronomist", "Field operator", "Viewer"] as const;
+const USER_ROLES = ["Admin", "Agronomist", "Field operator", "Viewer", "Guest"] as const;
 
 function normalizeUsers(value: unknown): TeamUser[] {
   if (!Array.isArray(value)) return [];

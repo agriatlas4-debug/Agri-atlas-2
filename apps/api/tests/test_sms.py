@@ -168,7 +168,7 @@ def test_test_send_uses_saved_recipient_and_validates_id(client):
     assert saved["level"] == "info"
     assert saved["phone"] == recipient["phone"]
     assert saved["recipient_id"] == recipient["id"]
-    assert saved["title"] == "OpenSMS test"
+    assert saved["title"] == "System check"
     assert saved["status"] == "sent"
     assert saved["provider_id"] == "job-1"
     assert saved["attempts"] == 1
@@ -209,7 +209,7 @@ def test_opensms_client_sets_user_agent_cloudflare_accepts(monkeypatch):
     )
     result = client.send("+250788123456", "hello", idempotency_key="agri-test-1")
 
-    assert result == {"id": "job-1", "status": "sent"}
+    assert result == {"id": "job-1", "status": "sent", "raw_status": "sent"}
     assert captured["headers"]["user-agent"] == "Agri-Atlas/1.0"
     assert captured["headers"]["authorization"] == "Bearer opensms_test"
     assert captured["headers"]["idempotency-key"] == "agri-test-1"

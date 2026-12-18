@@ -16,11 +16,21 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
-import { Clock, Database, Link2, Palette, Pencil, Ruler, Sprout, UserRound } from "lucide-react";
+import { Clock, Database, Link2, Palette, Pencil, QrCode, Ruler, Sprout, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { clearDeviceToken, fetchDeviceTokenStatus, rotateDeviceToken, type DeviceTokenStatus } from "@/lib/api";
+import {
+  clearDeviceToken,
+  fetchDeviceTokenStatus,
+  fetchGuestTokenStatus,
+  generateGuestToken,
+  revokeGuestToken,
+  rotateDeviceToken,
+  type DeviceTokenStatus,
+  type GuestTokenStatus,
+} from "@/lib/api";
 import { Icon } from "@/lib/icons";
+import { isReadOnlyRole } from "@/lib/account";
 import { toast } from "@/lib/toast";
 import { isoDateError, numberError, requiredText, type Errors } from "@/lib/validation";
 import { useAuth } from "@/state/auth-provider";
@@ -33,6 +43,7 @@ export function SettingsPage() {
   const { settings, saveSettings, readingsSample, resetFarm, source } = useFarm();
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
+  const readOnly = isReadOnlyRole(user?.role);
   const [form, setForm] = useState<FormState>({
     farm: settings.farm,
     manager: settings.manager,
@@ -49,6 +60,8 @@ export function SettingsPage() {
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [guestSheetOpen, setGuestSheetOpen] = useState(false);
+  const [guestStatus, setGuestStatus] = useState<GuestTokenStatus | null>(null);
+  const [guestBusy, setGuestBusy] = useState(false);
   const [errors, setErrors] = useState<Errors<ValidatedField>>({});
 
   useEffect(() => {
@@ -71,6 +84,9 @@ export function SettingsPage() {
     void fetchDeviceTokenStatus()
       .then(setDeviceToken)
       .catch(() => setDeviceToken(null));
+    void fetchGuestTokenStatus()
+      .then(setGuestStatus)
+      .catch(() => setGuestStatus(null));
   }, [isAdmin]);
 
   const commit = (patch: Partial<FarmSettings>) => {
@@ -105,29 +121,39 @@ export function SettingsPage() {
 
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
 
-  // Generate a guest access token
-  const generateGuestToken = async () => {
+  // Issue a fresh guest access link (rotates the previous one)
+  const createGuestAccess = async () => {
     try {
-      setTokenBusy(true);
-      const res = await fetch(`${window.location.origin}/api/guest-token`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setGuestToken(data.token);
-        setGuestSheetOpen(true);
-      } else {
-        toast("Could not generate guest token");
-      }
+      setGuestBusy(true);
+      const created = await generateGuestToken();
+      setGuestToken(created.token);
+      setGuestStatus({ ok: true, configured: true, expires_at: created.expires_at });
+      setGuestSheetOpen(true);
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not generate guest token");
     } finally {
-      setTokenBusy(false);
+      setGuestBusy(false);
     }
   };
+
+  const revokeGuestAccess = async () => {
+    try {
+      setGuestBusy(true);
+      const status = await revokeGuestToken();
+      setGuestStatus(status);
+      setGuestToken(null);
+      setGuestSheetOpen(false);
+      toast("Guest access revoked");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not revoke guest access");
+    } finally {
+      setGuestBusy(false);
+    }
+  };
+
+  const guestLink = guestToken
+    ? `${origin || (typeof window !== "undefined" ? window.location.origin : "")}/guest/?token=${encodeURIComponent(guestToken)}`
+    : "";
 
   // Generate a device token (hidden - only shows status)
   const rotateDeviceTokenAdmin = async () => {
@@ -152,9 +178,11 @@ export function SettingsPage() {
             <Icon name="gear" size={18} /> Farm and crop
           </CardTitle>
           <CardActions>
-            <Button variant="primary" size="sm" type="button" onClick={() => setFarmSheetOpen(true)}>
-              <Pencil size={14} aria-hidden="true" /> Edit
-            </Button>
+            {!readOnly ? (
+              <Button variant="primary" size="sm" type="button" onClick={() => setFarmSheetOpen(true)}>
+                <Pencil size={14} aria-hidden="true" /> Edit
+              </Button>
+            ) : null}
           </CardActions>
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
@@ -285,9 +313,11 @@ export function SettingsPage() {
           </CardTitle>
           <CardActions className="small">
             <span className={`dot ${source.ok ? "" : "crit"}`} /> {source.msg}
-            <Button variant="primary" size="sm" type="button" onClick={() => setSourceSheetOpen(true)}>
-              <Pencil size={14} aria-hidden="true" /> Edit
-            </Button>
+            {!readOnly ? (
+              <Button variant="primary" size="sm" type="button" onClick={() => setSourceSheetOpen(true)}>
+                <Pencil size={14} aria-hidden="true" /> Edit
+              </Button>
+            ) : null}
           </CardActions>
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
@@ -442,56 +472,86 @@ export function SettingsPage() {
         />
       </Card>
 
-      {/* Guest Sharing Section */}
+      {/* Guest access */}
       {isAdmin ? (
         <Card>
           <CardHeader>
             <CardTitle>
-              <Icon name="people" size={18} /> Guest access
+              <UsersRound size={18} aria-hidden="true" /> Guest access
             </CardTitle>
+            <CardActions className="small muted">Admin only</CardActions>
           </CardHeader>
-          <p className="small muted" style={{ marginTop: 0 }}>
-            Share dashboard access with guests (e.g. judges, visitors). Guests can view
-            dashboard data without needing an account or email.
+          <p className="small muted" style={{ marginTop: 0, marginBottom: 10 }}>
+            Share read-only dashboard access with guests (e.g. judges, visitors). They do not need an account or
+            email; the link signs them in as a Guest until it expires or is revoked.
           </p>
-          <div className="grid grid-cols-2 gap-3 mb-3">
+          <div className="small" style={{ marginBottom: 10 }}>
+            Status:{" "}
+            {guestStatus?.configured ? (
+              <strong>
+                Active
+                {guestStatus.expires_at ? ` until ${new Date(guestStatus.expires_at).toLocaleString()}` : ""}
+              </strong>
+            ) : (
+              <strong>Not active</strong>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Button
-              variant="ghost"
-              size="sm"
+              variant="primary"
               type="button"
-              onClick={() => setGuestSheetOpen(true)}
+              disabled={guestBusy}
+              aria-busy={guestBusy}
+              onClick={() => void createGuestAccess()}
             >
-              <Icon name="qr-code" size={14} aria-hidden="true" /> Generate token
+              <QrCode size={15} aria-hidden="true" /> {guestStatus?.configured ? "Generate new link" : "Generate token"}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              onClick={() => window.open(`/guest?token=guest-demo-token-12345`, "_blank")}
-            >
-              <Icon name="link" size={14} aria-hidden="true" /> Demo link
-            </Button>
+            {guestStatus?.configured ? (
+              <Button
+                variant="ghost"
+                type="button"
+                disabled={guestBusy}
+                aria-busy={guestBusy}
+                onClick={() => void revokeGuestAccess()}
+              >
+                Revoke access
+              </Button>
+            ) : null}
           </div>
           {guestToken && (
             <Dialog open={guestSheetOpen} onOpenChange={setGuestSheetOpen}>
               <DialogContent>
-                <DialogTitle>Guest access token</DialogTitle>
+                <DialogTitle>Guest access link</DialogTitle>
                 <DialogDescription>
-                  Share this token with guests so they can access the dashboard:
+                  Send this link to your guest. Opening it signs them in to the dashboard read-only as a Guest.
                 </DialogDescription>
-                <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}>
-                  {guestToken}
+                <div
+                  className="code"
+                  style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}
+                >
+                  {guestLink}
                 </div>
+                <p className="small muted" style={{ marginTop: 10, marginBottom: 0 }}>
+                  Generating a new link revokes this one.
+                  {guestStatus?.expires_at ? ` Valid until ${new Date(guestStatus.expires_at).toLocaleString()}.` : ""}
+                </p>
                 <DialogFooter>
+                  <Button
+                    variant="default"
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(guestLink);
+                      toast("Guest link copied");
+                    }}
+                  >
+                    Copy link
+                  </Button>
                   <Button
                     variant="ghost"
                     type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(guestToken);
-                      toast("Token copied to clipboard");
-                    }}
+                    onClick={() => window.open(guestLink, "_blank", "noopener,noreferrer")}
                   >
-                    Copy token
+                    Open link
                   </Button>
                   <Button variant="primary" type="button" onClick={() => setGuestSheetOpen(false)}>
                     Done

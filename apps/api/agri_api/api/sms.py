@@ -66,8 +66,8 @@ def patch_recipient(recipient_id: int) -> Any:
 @bp.delete("/sms/recipients/<int:recipient_id>")
 def delete_recipient(recipient_id: int) -> Any:
     if not get_store().delete_sms_recipient(recipient_id):
-        return jsonify({"ok": True, "id": recipient_id})
-    return jsonify({"ok": False, "error": "recipient not found"}), 404
+        return jsonify({"ok": False, "error": "recipient not found"}), 404
+    return jsonify({"ok": True, "id": recipient_id})
 
 
 @bp.post("/sms/test")

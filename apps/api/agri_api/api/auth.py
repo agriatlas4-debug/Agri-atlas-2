@@ -100,6 +100,47 @@ def login() -> Any:
     return _session_response({"ok": True, "authenticated": True, "user": account}, session_token, csrf_token)
 
 
+@bp.post("/guest")
+def guest_login() -> Any:
+    """Exchange a shared guest token for a read-only Guest session."""
+    auth = get_auth()
+    ip_key = throttle_key("guest-ip", _client_ip())
+    if auth.login_throttle.limited(ip_key):
+        return jsonify({"ok": False, "error": "Too many sign-in attempts. Try again later."}), 429
+    token_key = ""
+    try:
+        payload = _body()
+        token = payload.get("token")
+        if isinstance(token, str) and token.strip():
+            token_key = throttle_key("guest-token", token)
+            if auth.login_throttle.limited(token_key):
+                return jsonify({"ok": False, "error": "Too many sign-in attempts. Try again later."}), 429
+        account = auth.guest_login(token)
+    except AuthError as exc:
+        _record_failure(auth, ip_key, token_key)
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    _clear_failures(auth, ip_key, token_key)
+    session_token, csrf_token, _expires_at = auth.create_session(int(account["id"]))
+    return _session_response({"ok": True, "authenticated": True, "user": account}, session_token, csrf_token)
+
+
+@bp.route("/guest-token", methods=["GET", "POST", "DELETE"])
+def guest_token() -> Any:
+    """Admin-only management of the read-only guest access token."""
+    auth = get_auth()
+    if g.auth_user["role"] != "Admin":
+        return jsonify({"ok": False, "error": "Administrator access is required."}), 403
+    if request.method == "GET":
+        return jsonify({"ok": True, **auth.guest_token_status()})
+    if request.method == "DELETE":
+        auth.revoke_guest_token()
+        return jsonify({"ok": True, **auth.guest_token_status()})
+    if request.get_json(silent=True) is not None and not isinstance(request.get_json(silent=True), dict):
+        return jsonify({"ok": False, "error": "Expected a JSON object body."}), 400
+    created = auth.create_guest_token()
+    return jsonify({"ok": True, **created}), 201
+
+
 @bp.post("/register")
 def register() -> Any:
     auth = get_auth()

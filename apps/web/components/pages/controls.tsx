@@ -71,6 +71,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { isReadOnlyRole } from "@/lib/account";
 import { ACTUATORS, ON_WORD, STAGES } from "@/lib/config";
 import { Icon } from "@/lib/icons";
 import {
@@ -210,7 +211,7 @@ export function ControlsPage() {
   const [editorBusy, setEditorBusy] = useState(false);
   const currentStage = stageNow(settings.planting);
   const stage = currentStage.id;
-  const readOnly = user?.role === "Viewer";
+  const readOnly = isReadOnlyRole(user?.role);
 
   const rules = rulesOverview?.rules ?? [];
   const activeCrop: RuleCrop = rulesOverview?.crop ?? "Potato";

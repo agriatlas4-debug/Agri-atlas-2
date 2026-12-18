@@ -34,6 +34,7 @@ import {
   sendSmsTest,
   updateSmsRecipient,
 } from "@/lib/api";
+import { isReadOnlyRole } from "@/lib/account";
 import { tm } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { focusFirstError, phoneError, requiredText, type Errors } from "@/lib/validation";
@@ -50,7 +51,7 @@ function statusTone(status: SmsStatus) {
 
 export function SmsSettings() {
   const { user } = useAuth();
-  const readOnly = user?.role === "Viewer";
+  const readOnly = isReadOnlyRole(user?.role);
   const [overview, setOverview] = useState<SmsOverview | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "" });

@@ -33,6 +33,7 @@ import {
   sendEmailTest,
   updateEmailRecipient,
 } from "@/lib/api";
+import { isReadOnlyRole } from "@/lib/account";
 import { tm } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { emailError, focusFirstError, requiredText, type Errors } from "@/lib/validation";
@@ -48,7 +49,7 @@ function statusTone(status: EmailStatus) {
 
 export function EmailSettings() {
   const { user } = useAuth();
-  const readOnly = user?.role === "Viewer";
+  const readOnly = isReadOnlyRole(user?.role);
   const [overview, setOverview] = useState<EmailOverview | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "" });

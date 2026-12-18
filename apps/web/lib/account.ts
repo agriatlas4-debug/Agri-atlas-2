@@ -9,6 +9,11 @@ export interface AccountLike {
   email?: unknown;
 }
 
+/** Guest and Viewer accounts are read-only: the API rejects their writes. */
+export function isReadOnlyRole(role: string | null | undefined): boolean {
+  return role === "Viewer" || role === "Guest";
+}
+
 const MAX_NAME = 120;
 
 function clean(value: unknown): string {
