@@ -13,6 +13,7 @@ import {
   KeyRound,
   LockKeyhole,
   Mail,
+  Maximize2,
   QrCode,
   ShieldCheck,
   UserRound,
@@ -22,6 +23,7 @@ import {
 
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { FullscreenQr } from "@/components/ui/fullscreen-qr";
 import * as api from "@/lib/api";
 import { toast } from "@/lib/toast";
 
@@ -70,6 +72,7 @@ export function ShareLink() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [qrExpanded, setQrExpanded] = useState(false);
   const [origin, setOrigin] = useState("");
   const qrRef = useRef<HTMLCanvasElement>(null);
 
@@ -194,7 +197,7 @@ export function ShareLink() {
         ) : null}
 
         {details ? (
-          <div className="grid gap-7 lg:grid-cols-[260px_minmax(0,1fr)]">
+          <div className="grid gap-7 lg:grid-cols-[380px_minmax(0,1fr)]">
             <section
               aria-labelledby="share-qr-title"
               className="flex flex-col items-center rounded-2xl border border-[#d7e2da] bg-white p-5 text-center"
@@ -205,23 +208,30 @@ export function ShareLink() {
               >
                 <QrCode size={17} aria-hidden="true" /> Scan to open
               </h2>
-              <div className="mt-3 grid size-[240px] place-items-center rounded-xl border border-[#d7e2da] bg-white p-2">
+              <button
+                type="button"
+                className="mt-3 flex aspect-square w-full max-w-[340px] cursor-zoom-in items-center justify-center rounded-xl border border-[#d7e2da] bg-white p-2 transition-colors hover:border-[#3e8b59]"
+                onClick={() => setQrExpanded(true)}
+                aria-label="Expand QR code full screen"
+                title="Expand QR code full screen"
+              >
                 {shareUrl ? (
                   <QRCodeCanvas
                     ref={qrRef}
                     value={shareUrl}
-                    size={216}
+                    size={320}
                     level="M"
                     marginSize={2}
                     bgColor="#ffffff"
                     fgColor="#0e3a28"
                     title="Guest access QR code"
                     aria-label="Guest access QR code"
+                    style={{ width: "100%", height: "auto", display: "block" }}
                   />
                 ) : null}
-              </div>
+              </button>
               <p className="mt-3 mb-0 text-[12.5px] leading-snug text-[#68766f]">
-                Scan with a phone camera to open the guest share link.
+                Scan with a phone camera to open the guest share link. Tap the QR code to expand it full screen.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Button variant="default" size="sm" type="button" onClick={copyLink}>
@@ -229,6 +239,9 @@ export function ShareLink() {
                 </Button>
                 <Button variant="ghost" size="sm" type="button" onClick={downloadQr}>
                   <Download size={14} aria-hidden="true" /> Download QR image
+                </Button>
+                <Button variant="ghost" size="sm" type="button" disabled={!shareUrl} onClick={() => setQrExpanded(true)}>
+                  <Maximize2 size={14} aria-hidden="true" /> Expand full screen
                 </Button>
               </div>
               <div
@@ -320,6 +333,16 @@ export function ShareLink() {
               </p>
             </section>
           </div>
+        ) : null}
+
+        {shareUrl && details ? (
+          <FullscreenQr
+            value={shareUrl}
+            open={qrExpanded}
+            onOpenChange={setQrExpanded}
+            title="Scan to open the guest dashboard"
+            subtitle={`${details.user.name} · ${details.user.role} (read-only)`}
+          />
         ) : null}
       </div>
     </main>

@@ -12,11 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { FullscreenQr } from "@/components/ui/fullscreen-qr";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
-import { Clock, Database, Link2, Palette, Pencil, QrCode, Ruler, Sprout, UserRound, UsersRound } from "lucide-react";
+import { Clock, Database, Link2, Maximize2, Palette, Pencil, QrCode, Ruler, Sprout, UserRound, UsersRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 
@@ -61,6 +62,7 @@ export function SettingsPage() {
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [guestSheetOpen, setGuestSheetOpen] = useState(false);
+  const [qrFullscreen, setQrFullscreen] = useState(false);
   const [guestStatus, setGuestStatus] = useState<GuestTokenStatus | null>(null);
   const [guestBusy, setGuestBusy] = useState(false);
   const [errors, setErrors] = useState<Errors<ValidatedField>>({});
@@ -532,7 +534,10 @@ export function SettingsPage() {
                     display: "flex",
                     justifyContent: "center",
                     marginTop: 14,
+                    marginInline: "auto",
                     padding: 12,
+                    width: "100%",
+                    maxWidth: 324,
                     background: "#ffffff",
                     border: "1px solid var(--border, #e5e7eb)",
                     borderRadius: 8,
@@ -540,12 +545,18 @@ export function SettingsPage() {
                 >
                   <QRCodeSVG
                     value={guestLink}
-                    size={200}
+                    size={300}
                     level="M"
                     marginSize={0}
                     title="Guest access QR code"
                     aria-label="Guest access QR code"
+                    style={{ width: "100%", height: "auto", display: "block" }}
                   />
+                </div>
+                <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+                  <Button variant="ghost" size="sm" type="button" onClick={() => setQrFullscreen(true)}>
+                    <Maximize2 size={14} aria-hidden="true" /> Expand full screen
+                  </Button>
                 </div>
                 <div
                   className="code"
@@ -582,6 +593,15 @@ export function SettingsPage() {
               </DialogContent>
             </Dialog>
           )}
+          {guestToken && guestLink ? (
+            <FullscreenQr
+              value={guestLink}
+              open={qrFullscreen}
+              onOpenChange={setQrFullscreen}
+              title="Scan to open guest access"
+              subtitle="Point a phone camera at the QR code to open the share page"
+            />
+          ) : null}
         </Card>
       ) : null}
     </div>
