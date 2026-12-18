@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { AppShell } from "@/components/shell";
 import { DashboardSkeleton, SessionSkeleton } from "@/components/skeletons";
 import { StatusScreen } from "@/components/status-screen";
+import { PAGES } from "@/lib/config";
 import { FarmProvider } from "@/state/farm-provider";
 import { AuthProvider, useAuth } from "@/state/auth-provider";
 
@@ -27,6 +28,14 @@ const DASHBOARD_HOME = "/overview";
  * signed-in role (Viewers are read-only through the API).
  */
 const HIDDEN_PATHS = new Set(["/stock", "/users"]);
+
+/** Every route the app owns; anything else is rendered as the not-found page. */
+const KNOWN_PATHS = new Set([
+  ...PUBLIC_PATHS,
+  ...AUTH_PATHS,
+  ...PAGES.map((page) => page.href),
+  ...HIDDEN_PATHS,
+]);
 
 /** Automatic retries after a failed session check, and the wait between them. */
 const AUTO_RETRIES = 3;
@@ -80,6 +89,12 @@ export function RouteFrame({ children }: { children: ReactNode }) {
   // the answer, and its failure ("Can't reach the farm server.") would run the
   // dashboard's error/redirect effects underneath the landing page.
   if (PUBLIC_PATHS.has(path)) {
+    return <>{children}</>;
+  }
+
+  // Unknown routes render the standalone not-found page (app/not-found.tsx):
+  // no session check, no shell and no redirect to sign-in.
+  if (!KNOWN_PATHS.has(path)) {
     return <>{children}</>;
   }
 

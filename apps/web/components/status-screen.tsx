@@ -1,12 +1,13 @@
 "use client";
 
-import { RotateCcw, ServerOff } from "lucide-react";
+import { Compass, RotateCcw, ServerOff } from "lucide-react";
+import Link from "next/link";
 
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 
 interface StatusScreenProps {
-  state: "loading" | "error";
+  state: "loading" | "error" | "not-found";
   title: string;
   description: string;
   /** Seconds until the next automatic retry; 0 hides the line. */
@@ -16,12 +17,14 @@ interface StatusScreenProps {
 }
 
 /**
- * Full-page state shown while the session is checked and when the API cannot
- * be reached. Same lockup as the auth pages, one action, no decoration: the
- * page should read "this product, waiting" rather than "crashed tab".
+ * Full-page state shown while the session is checked, when the API cannot
+ * be reached and when a route does not exist. Same lockup as the auth pages,
+ * one action, no decoration: the page should read "this product, waiting"
+ * rather than "crashed tab".
  */
 export function StatusScreen({ state, title, description, countdown = 0, retrying = false, onRetry }: StatusScreenProps) {
   const failed = state === "error";
+  const missing = state === "not-found";
 
   return (
     <div className="status-page">
@@ -32,7 +35,13 @@ export function StatusScreen({ state, title, description, countdown = 0, retryin
       <main className="status-main">
         <div className="status-panel" role={failed ? "alert" : "status"} aria-live="polite">
           <span className="status-icon" aria-hidden="true">
-            {failed ? <ServerOff size={24} strokeWidth={1.7} /> : <span className="status-spinner" />}
+            {failed ? (
+              <ServerOff size={24} strokeWidth={1.7} />
+            ) : missing ? (
+              <Compass size={24} strokeWidth={1.7} />
+            ) : (
+              <span className="status-spinner" />
+            )}
           </span>
 
           <h1 className="status-title">{title}</h1>
@@ -40,13 +49,12 @@ export function StatusScreen({ state, title, description, countdown = 0, retryin
 
           {failed ? (
             <Button className="status-action" variant="primary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
-              <RotateCcw
-                size={15}
-                strokeWidth={2}
-                aria-hidden="true"
-                className={retrying ? "animate-spin" : undefined}
-              />
+              {retrying ? null : <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />}
               Try again
+            </Button>
+          ) : missing ? (
+            <Button className="status-action" variant="primary" asChild>
+              <Link href="/overview">Go to overview</Link>
             </Button>
           ) : null}
 
