@@ -3,10 +3,10 @@ import Image from "next/image"
 export default function GuestQrPage({
   query,
 }: {
-  query: { token?: string }
+  query?: { token?: string }
 }) {
   // Get token from query parameter, or use demo token
-  const token = query.token || "guest-demo-token-12345"
+  const token = query?.token || "guest-demo-token-12345"
 
   // Generate QR code using Google Chart API
   const encodedToken = encodeURIComponent(token)

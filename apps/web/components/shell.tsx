@@ -33,7 +33,7 @@ const BRAND_MARK = (
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const active = pageForPath(pathname);
+  const active = pageForPath(pathname ?? "/");
   const { ready, settings, connected, device } = useFarm();
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);

@@ -1,7 +1,7 @@
 "use client";
 
 /* ==========================================================================
-   Page: Settings �?" farm identity, crop clock, live source and reset.
+   Page: Settings - farm identity, crop clock, live source and reset.
    ========================================================================== */
 
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
@@ -120,7 +120,7 @@ export function SettingsPage() {
         setGuestToken(data.token);
         setGuestSheetOpen(true);
       } else {
-        toast(error instanceof Error ? error.message : "Could not generate guest token");
+        toast("Could not generate guest token");
       }
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not generate guest token");
@@ -159,11 +159,11 @@ export function SettingsPage() {
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-foreground/60">Farm or block</dt>
-          <dd className="font-medium">{form.farm || "?"}"</dd>
+          <dd className="font-medium">{form.farm || "?"}</dd>
           <dt className="text-foreground/60">Manager</dt>
-          <dd className="font-medium">{form.manager || "?"}"</dd>
+          <dd className="font-medium">{form.manager || "?"}</dd>
           <dt className="text-foreground/60">Planting date</dt>
-          <dd className="font-medium">{form.planting || "?"}"</dd>
+          <dd className="font-medium">{form.planting || "?"}</dd>
           <dt className="text-foreground/60">Root zone depth</dt>
           <dd className="font-medium">{form.rootDepth} cm</dd>
           <dt className="text-foreground/60">Theme</dt>
@@ -264,7 +264,7 @@ export function SettingsPage() {
                   <SelectItem key={theme} value={theme}>
                     {theme}
                   </SelectItem>
-                ))
+                ))}
               </SelectContent>
             </Select>
           </label>
@@ -294,7 +294,7 @@ export function SettingsPage() {
           <dt className="text-foreground/60">Source</dt>
           <dd className="font-medium">{source.msg}</dd>
           <dt className="text-foreground/60">Live feed</dt>
-          <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "?"}"</dd>
+          <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "?"}</dd>
           <dt className="text-foreground/60">Fallback refresh</dt>
           <dd className="font-medium">{interval} s</dd>
         </dl>
@@ -351,7 +351,7 @@ export function SettingsPage() {
             <Button variant="primary" type="button" onClick={() => setSourceSheetOpen(false)}>
               Done
             </Button>
-          </SheetContent>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
 
@@ -434,9 +434,11 @@ export function SettingsPage() {
           confirmLabel="Reset everything"
           variant="destructive"
           size="default"
-          onConfirm={() => resetFarm()}
+          onConfirm={() =>
+            resetFarm()
               .then(() => toast("All data reset"))
-              .catch((error: unknown) => toast("Could not reset data"))
+              .catch(() => toast("Could not reset data"))
+          }
         />
       </Card>
 
@@ -454,7 +456,7 @@ export function SettingsPage() {
           </p>
           <div className="grid grid-cols-2 gap-3 mb-3">
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               type="button"
               onClick={() => setGuestSheetOpen(true)}
@@ -462,7 +464,7 @@ export function SettingsPage() {
               <Icon name="qr-code" size={14} aria-hidden="true" /> Generate token
             </Button>
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               type="button"
               onClick={() => window.open(`/guest?token=guest-demo-token-12345`, "_blank")}
@@ -477,10 +479,6 @@ export function SettingsPage() {
                 <DialogDescription>
                   Share this token with guests so they can access the dashboard:
                 </DialogDescription>
-                <p className="small muted">
-                  Share this token with guests via QR code or direct link. The token
-                  allows read-only access to the dashboard.
-                </p>
                 <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}>
                   {guestToken}
                 </div>
