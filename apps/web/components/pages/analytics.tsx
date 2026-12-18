@@ -200,7 +200,7 @@ export function AnalyticsPage() {
               id="anaKey"
               aria-label="Channel"
               icon={ChartNoAxesColumn}
-              className="w-[220px] max-w-full"
+              className="h-11 w-[220px] max-w-full"
             >
               <SelectValue placeholder="Select channel" />
             </SelectTrigger>
@@ -217,7 +217,7 @@ export function AnalyticsPage() {
             value={String(chartRange)}
             onValueChange={(next) => next && setChartRange(Number(next))}
             aria-label="Range"
-            className="h-[54px] rounded-lg"
+            className="h-11 rounded-[8px]"
           >
             {RANGE_OPTIONS.map((option) => (
               <ToggleGroupItem
@@ -238,7 +238,7 @@ export function AnalyticsPage() {
                 if (next === "chart" || next === "table") setView(next);
               }}
               aria-label="View"
-              className="h-[54px] rounded-lg"
+              className="h-11 rounded-[8px]"
             >
               <ToggleGroupItem
                 value="chart"
@@ -262,7 +262,7 @@ export function AnalyticsPage() {
               onClick={handleExport}
               disabled={points.length === 0}
               title="Download the visible range as CSV"
-              className="h-[54px] rounded-lg px-[18px]"
+              className="h-11 rounded-[8px] px-[18px]"
             >
               <Download size={15} strokeWidth={1.9} aria-hidden="true" />
               Export CSV
