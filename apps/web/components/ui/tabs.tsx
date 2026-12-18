@@ -45,7 +45,7 @@ export function Tabs({
   const baseId = useId();
   return (
     <TabsContext.Provider value={{ value, setValue, baseId }}>
-      <div className={cn("grid gap-3", className)} {...props}>
+      <div className={cn("grid gap-5", className)} {...props}>
         {children}
       </div>
     </TabsContext.Provider>
@@ -57,7 +57,7 @@ export function TabsList({ className, children, ...props }: ComponentProps<"div"
     <div
       role="tablist"
       className={cn(
-        "inline-flex max-w-full flex-wrap overflow-hidden rounded-sm border border-line bg-card",
+        "inline-flex max-w-full flex-wrap overflow-hidden rounded-md border border-line bg-card",
         className,
       )}
       {...props}
@@ -117,7 +117,7 @@ export function TabsTrigger({
         onKeyDown?.(event);
       }}
       className={cn(
-        "inline-flex cursor-pointer items-center gap-1.5 border-0 bg-card px-4 py-2 text-[13px] font-semibold whitespace-nowrap text-ink-2",
+        "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 border-0 bg-card px-5 py-3 text-sm font-semibold whitespace-nowrap text-ink-2",
         "hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf-2",
         "data-[state=active]:bg-leaf data-[state=active]:text-white",
         "[&:not(:first-child)]:border-l [&:not(:first-child)]:border-line",
