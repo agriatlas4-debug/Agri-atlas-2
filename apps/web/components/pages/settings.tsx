@@ -43,7 +43,6 @@ export function SettingsPage() {
   const [interval, setIntervalSeconds] = useState(settings.interval);
   const [origin, setOrigin] = useState("");
   const [deviceToken, setDeviceToken] = useState<DeviceTokenStatus | null>(null);
-  const [newToken, setNewToken] = useState("");
   const [tokenBusy, setTokenBusy] = useState(false);
   const [farmSheetOpen, setFarmSheetOpen] = useState(false);
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
@@ -125,6 +124,21 @@ export function SettingsPage() {
       }
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not generate guest token");
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+
+  // Generate a device token (hidden - only shows status)
+  const rotateDeviceTokenAdmin = async () => {
+    try {
+      setTokenBusy(true);
+      const res = await rotateDeviceToken();
+      // Don't expose the new token - just show status
+      setDeviceToken({ ok: true, configured: true, source: "database" });
+      toast("Device token rotated");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not rotate token");
     } finally {
       setTokenBusy(false);
     }
@@ -250,7 +264,7 @@ export function SettingsPage() {
                   <SelectItem key={theme} value={theme}>
                     {theme}
                   </SelectItem>
-                ))}
+                ))
               </SelectContent>
             </Select>
           </label>
@@ -373,75 +387,33 @@ export function SettingsPage() {
               onClick={async () => {
                 setTokenBusy(true);
                 try {
-                  const res = await rotateDeviceToken();
-                  setNewToken(res.token ?? "");
-                  setTokenModalOpen(true);
+                  await rotateDeviceTokenAdmin();
                   setDeviceToken({ ok: true, configured: true, source: "database" });
                   toast("Device token rotated");
                 } catch (error) {
                   toast(error instanceof Error ? error.message : "Could not rotate token");
-                } finally {
-                  setTokenBusy(false);
                 }
               }}
             >
-              {tokenBusy ? null : <Icon name="db" size={16} />}
-              {deviceToken?.configured ? "Rotate token" : "Generate token"}
+              Rotate token
             </Button>
-            <ConfirmAction
-              label={
-                <span style={{ display: "inline-flex", alignItems: "gap": 8 }}>
-                  {tokenBusy ? null : <Icon name="minus" size={14} />}
-                  Remove app token
-                </span>
-              }
-              title="Remove app-managed device token?"
-              description="Removes the token stored in the app database. If AGRI_INGEST_TOKEN is set on the server, that env token will still be used. The board will be rejected if no token remains configured."
-              confirmLabel="Remove token"
-              variant="destructive"
-              size="default"
-              busy={tokenBusy}
-              onConfirm={async () => {
-                setTokenBusy(true);
-                try {
-                  const res = await clearDeviceToken();
-                  setNewToken("");
-                  setDeviceToken(res);
-                  toast("App device token removed");
-                } catch (error) {
-                  toast(error instanceof Error ? error.message : "Could not remove token");
-                } finally {
-                  setTokenBusy(false);
-                }
-              }}
-            />
           </div>
         </Card>
       ) : null}
 
       <Dialog open={tokenModalOpen} onOpenChange={setTokenModalOpen}>
         <DialogContent>
-          <DialogTitle>New device token</DialogTitle>
+          <DialogTitle>Device token rotation</DialogTitle>
           <DialogDescription>
-            Shown once - copy it now and update the board in /etc/agri-atlas/agent.env. The old token
-            stops working immediately.
+            The device token has been rotated. The board must be updated with the new token.
+            Keep the new token secret and update AGRI_INGEST_TOKEN in the server environment.
           </DialogDescription>
-          <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12 }}>
-            {newToken}
-          </div>
+          <p className="small muted">
+            The old token stops working immediately after rotation.
+          </p>
           <DialogFooter>
-            <Button
-              variant="ghost"
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(newToken);
-                toast("Token copied");
-              }}
-            >
-              Copy token
-            </Button>
             <Button variant="primary" type="button" onClick={() => setTokenModalOpen(false)}>
-              Done
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -468,7 +440,7 @@ export function SettingsPage() {
         />
       </Card>
 
-      {/* Guest Sharing Section */
+      {/* Guest Sharing Section */}
       {isAdmin ? (
         <Card>
           <CardHeader>
@@ -505,6 +477,10 @@ export function SettingsPage() {
                 <DialogDescription>
                   Share this token with guests so they can access the dashboard:
                 </DialogDescription>
+                <p className="small muted">
+                  Share this token with guests via QR code or direct link. The token
+                  allows read-only access to the dashboard.
+                </p>
                 <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}>
                   {guestToken}
                 </div>
