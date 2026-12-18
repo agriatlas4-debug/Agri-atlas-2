@@ -8,6 +8,7 @@ import { Tile } from "@/components/cards";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PARAMS, STAGES, type Param } from "@/lib/config";
 import { fmt, LVL_TXT } from "@/lib/format";
 import { Icon } from "@/lib/icons";
@@ -146,33 +147,48 @@ export function MonitoringPage() {
           <Tile key={p.k} channel={p.k} />
         ))}
       </div>
-      <div className="grid g-2 items-start">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Icon name="cloud" size={18} /> Air and climate
-            </CardTitle>
-          </CardHeader>
-          {readingsTable("air")}
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Icon name="sprout" size={18} /> Soil and root zone
-            </CardTitle>
-          </CardHeader>
-          {readingsTable("soil")}
-        </Card>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Kinigi spec by stage</CardTitle>
-          <CardActions className="tiny muted">
-            Optimal range, then critical limits. Current stage highlighted.
-          </CardActions>
-        </CardHeader>
-        {specMatrix}
-      </Card>
+      <Tabs defaultValue="air">
+        <TabsList aria-label="Monitoring sections">
+          <TabsTrigger value="air">
+            <Icon name="cloud" size={16} /> Air &amp; climate
+          </TabsTrigger>
+          <TabsTrigger value="soil">
+            <Icon name="sprout" size={16} /> Soil &amp; root zone
+          </TabsTrigger>
+          <TabsTrigger value="spec">Spec by stage</TabsTrigger>
+        </TabsList>
+        <TabsContent value="air">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <Icon name="cloud" size={18} /> Air and climate
+              </CardTitle>
+            </CardHeader>
+            {readingsTable("air")}
+          </Card>
+        </TabsContent>
+        <TabsContent value="soil">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <Icon name="sprout" size={18} /> Soil and root zone
+              </CardTitle>
+            </CardHeader>
+            {readingsTable("soil")}
+          </Card>
+        </TabsContent>
+        <TabsContent value="spec">
+          <Card>
+            <CardHeader>
+              <CardTitle>Kinigi spec by stage</CardTitle>
+              <CardActions className="tiny muted">
+                Optimal range, then critical limits. Current stage highlighted.
+              </CardActions>
+            </CardHeader>
+            {specMatrix}
+          </Card>
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

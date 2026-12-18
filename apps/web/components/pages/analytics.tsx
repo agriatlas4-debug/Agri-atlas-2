@@ -217,9 +217,15 @@ export function AnalyticsPage() {
             value={String(chartRange)}
             onValueChange={(next) => next && setChartRange(Number(next))}
             aria-label="Range"
+            className="h-[54px] rounded-lg"
           >
             {RANGE_OPTIONS.map((option) => (
-              <ToggleGroupItem key={option.hours} value={String(option.hours)} data-rng={option.hours}>
+              <ToggleGroupItem
+                key={option.hours}
+                value={String(option.hours)}
+                data-rng={option.hours}
+                className="h-full px-3.5"
+              >
                 {option.label}
               </ToggleGroupItem>
             ))}
@@ -232,12 +238,21 @@ export function AnalyticsPage() {
                 if (next === "chart" || next === "table") setView(next);
               }}
               aria-label="View"
+              className="h-[54px] rounded-lg"
             >
-              <ToggleGroupItem value="chart" aria-label="Chart view" className="inline-flex items-center gap-1.5">
+              <ToggleGroupItem
+                value="chart"
+                aria-label="Chart view"
+                className="inline-flex h-full items-center gap-1.5 px-3.5"
+              >
                 <ChartLine size={14} strokeWidth={1.9} aria-hidden="true" />
                 Chart
               </ToggleGroupItem>
-              <ToggleGroupItem value="table" aria-label="Table view" className="inline-flex items-center gap-1.5">
+              <ToggleGroupItem
+                value="table"
+                aria-label="Table view"
+                className="inline-flex h-full items-center gap-1.5 px-3.5"
+              >
                 <Table2 size={14} strokeWidth={1.9} aria-hidden="true" />
                 Table
               </ToggleGroupItem>
@@ -247,6 +262,7 @@ export function AnalyticsPage() {
               onClick={handleExport}
               disabled={points.length === 0}
               title="Download the visible range as CSV"
+              className="h-[54px] rounded-lg px-[18px]"
             >
               <Download size={15} strokeWidth={1.9} aria-hidden="true" />
               Export CSV
