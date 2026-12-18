@@ -1,7 +1,7 @@
 "use client";
 
 /* ==========================================================================
-   Page: Settings — farm identity, crop clock, live source and reset.
+   Page: Settings �?" farm identity, crop clock, live source and reset.
    ========================================================================== */
 
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmailSettings } from "@/components/email-settings";
 import { SmsSettings } from "@/components/sms-settings";
 import type { FarmSettings } from "@agri/contracts";
@@ -48,6 +48,8 @@ export function SettingsPage() {
   const [farmSheetOpen, setFarmSheetOpen] = useState(false);
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [guestSheetOpen, setGuestSheetOpen] = useState(false);
   const [errors, setErrors] = useState<Errors<ValidatedField>>({});
 
   useEffect(() => {
@@ -99,13 +101,37 @@ export function SettingsPage() {
     if (touched.some((field) => next[field])) return;
     void saveSettings(patch)
       .then(() => toast("Saved"))
-      .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not save settings"));
+      .catch((error: unknown) => toast("Could not save settings"));
   };
 
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
 
+  // Generate a guest access token
+  const generateGuestToken = async () => {
+    try {
+      setTokenBusy(true);
+      const res = await fetch(`${window.location.origin}/api/guest-token`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setGuestToken(data.token);
+        setGuestSheetOpen(true);
+      } else {
+        toast(error instanceof Error ? error.message : "Could not generate guest token");
+      }
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not generate guest token");
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+
   return (
-    <>
+    <div>
       <Card>
         <CardHeader>
           <CardTitle>
@@ -119,11 +145,11 @@ export function SettingsPage() {
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-foreground/60">Farm or block</dt>
-          <dd className="font-medium">{form.farm || "—"}</dd>
+          <dd className="font-medium">{form.farm || "?"}"</dd>
           <dt className="text-foreground/60">Manager</dt>
-          <dd className="font-medium">{form.manager || "—"}</dd>
+          <dd className="font-medium">{form.manager || "?"}"</dd>
           <dt className="text-foreground/60">Planting date</dt>
-          <dd className="font-medium">{form.planting || "—"}</dd>
+          <dd className="font-medium">{form.planting || "?"}"</dd>
           <dt className="text-foreground/60">Root zone depth</dt>
           <dd className="font-medium">{form.rootDepth} cm</dd>
           <dt className="text-foreground/60">Theme</dt>
@@ -172,7 +198,6 @@ export function SettingsPage() {
           <label className="f">
             Planting date (day 1){" "}
             <DatePicker
-              name="planting"
               aria-label="Planting date (day 1)"
               placeholder="Select planting date"
               value={form.planting}
@@ -245,8 +270,7 @@ export function SettingsPage() {
             <Icon name="chip" size={18} /> Data source
           </CardTitle>
           <CardActions className="small">
-            <span className={`dot ${source.ok ? "" : "crit"}`} />
-            {source.msg}
+            <span className={`dot ${source.ok ? "" : "crit"}`} /> {source.msg}
             <Button variant="primary" size="sm" type="button" onClick={() => setSourceSheetOpen(true)}>
               <Pencil size={14} aria-hidden="true" /> Edit
             </Button>
@@ -254,9 +278,9 @@ export function SettingsPage() {
         </CardHeader>
         <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-foreground/60">Source</dt>
-          <dd className="font-medium">API ingest (Board → server → dashboard)</dd>
+          <dd className="font-medium">{source.msg}</dd>
           <dt className="text-foreground/60">Live feed</dt>
-          <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "—"}</dd>
+          <dd className="font-medium break-all">{origin ? `${origin}/api/ws` : "?"}"</dd>
           <dt className="text-foreground/60">Fallback refresh</dt>
           <dd className="font-medium">{interval} s</dd>
         </dl>
@@ -277,7 +301,7 @@ export function SettingsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="http">API ingest (Board → server → dashboard)</SelectItem>
+                <SelectItem value="http">API ingest (Board '+' server '+' dashboard)</SelectItem>
               </SelectContent>
             </Select>
           </label>
@@ -308,28 +332,17 @@ export function SettingsPage() {
             <FieldError id="src-interval-error">{errors.interval}</FieldError>
           </label>
         </form>
-        <p className="small muted">
-          The board posts every reading to the server (<code>POST /api/ingest</code>) and the dashboard reads it back
-          over a WebSocket (<code>/api/ws</code>), with SSE (<code>/api/stream</code>) and plain GET as fallbacks.
-          Missing keys show as no data. Run the API on a server the board can reach and the dashboard anywhere: the
-          browser only ever talks to the API.
-        </p>
-        <p className="small muted" style={{ marginTop: 0 }}>
-          Manual controls use your signed-in account (Viewers are read-only). The board's connection token is managed
-          by an administrator below.
-        </p>
-
-        <div className="code">{readingsSample()}</div>
           </SheetBody>
           <SheetFooter>
             <Button variant="primary" type="button" onClick={() => setSourceSheetOpen(false)}>
               Done
             </Button>
-          </SheetFooter>
+          </SheetContent>
         </SheetContent>
       </Sheet>
 
       <SmsSettings />
+
       <EmailSettings />
 
       {isAdmin ? (
@@ -377,7 +390,7 @@ export function SettingsPage() {
             </Button>
             <ConfirmAction
               label={
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", alignItems: "gap": 8 }}>
                   {tokenBusy ? null : <Icon name="minus" size={14} />}
                   Remove app token
                 </span>
@@ -410,7 +423,7 @@ export function SettingsPage() {
         <DialogContent>
           <DialogTitle>New device token</DialogTitle>
           <DialogDescription>
-            Shown once — copy it now and update the board in <code>/etc/agri-atlas/agent.env</code>. The old token
+            Shown once - copy it now and update the board in /etc/agri-atlas/agent.env. The old token
             stops working immediately.
           </DialogDescription>
           <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12 }}>
@@ -449,13 +462,72 @@ export function SettingsPage() {
           confirmLabel="Reset everything"
           variant="destructive"
           size="default"
-          onConfirm={() =>
-            resetFarm()
+          onConfirm={() => resetFarm()}
               .then(() => toast("All data reset"))
-              .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not reset data"))
-          }
+              .catch((error: unknown) => toast("Could not reset data"))
         />
       </Card>
-    </>
+
+      {/* Guest Sharing Section */
+      {isAdmin ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Icon name="people" size={18} /> Guest access
+            </CardTitle>
+          </CardHeader>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Share dashboard access with guests (e.g. judges, visitors). Guests can view
+            dashboard data without needing an account or email.
+          </p>
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => setGuestSheetOpen(true)}
+            >
+              <Icon name="qr-code" size={14} aria-hidden="true" /> Generate token
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => window.open(`/guest?token=guest-demo-token-12345`, "_blank")}
+            >
+              <Icon name="link" size={14} aria-hidden="true" /> Demo link
+            </Button>
+          </div>
+          {guestToken && (
+            <Dialog open={guestSheetOpen} onOpenChange={setGuestSheetOpen}>
+              <DialogContent>
+                <DialogTitle>Guest access token</DialogTitle>
+                <DialogDescription>
+                  Share this token with guests so they can access the dashboard:
+                </DialogDescription>
+                <div className="code" style={{ userSelect: "all", overflowWrap: "anywhere", marginTop: 12, padding: 12, background: "#f3f4f6", borderRadius: 4 }}>
+                  {guestToken}
+                </div>
+                <DialogFooter>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(guestToken);
+                      toast("Token copied to clipboard");
+                    }}
+                  >
+                    Copy token
+                  </Button>
+                  <Button variant="primary" type="button" onClick={() => setGuestSheetOpen(false)}>
+                    Done
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+        </Card>
+      ) : null}
+    </div>
   );
 }
