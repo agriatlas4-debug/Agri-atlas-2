@@ -174,7 +174,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div>
+    <div className="flex flex-col gap-[18px]">
       <Card>
         <CardHeader>
           <CardTitle>
