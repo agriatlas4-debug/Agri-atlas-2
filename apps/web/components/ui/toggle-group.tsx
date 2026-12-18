@@ -30,7 +30,7 @@ export function ToggleGroupItem({ className, ...props }: ComponentProps<typeof T
       className={cn(
         "inline-flex cursor-pointer items-center justify-center border-0 bg-card px-2.5 py-[5px] text-[12.5px] font-semibold whitespace-nowrap text-ink-2",
         "hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf-2",
-        "data-[state=on]:bg-leaf data-[state=on]:text-white",
+        "data-[state=on]:bg-leaf data-[state=on]:text-on-leaf",
         "[&:not(:first-child)]:border-l [&:not(:first-child)]:border-line",
         className,
       )}

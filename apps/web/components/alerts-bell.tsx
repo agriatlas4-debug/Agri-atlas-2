@@ -47,7 +47,7 @@ export function AlertsBell() {
         {unread > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-crit px-1 text-[11px] font-bold text-white"
+            className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-crit px-1 text-[11px] font-bold text-on-leaf"
           >
             {unread > 99 ? "99+" : unread}
           </span>

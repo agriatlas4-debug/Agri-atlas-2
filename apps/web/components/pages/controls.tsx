@@ -798,6 +798,7 @@ export function ControlsPage() {
                           type="button"
                           variant="default"
                           size="sm"
+                          className="h-10 px-3"
                           onClick={() => openRuleEditor(rule)}
                           aria-label={`${readOnly ? "View" : "Edit"} rule ${rule.id}`}
                         >

@@ -70,7 +70,7 @@ export function StockPage() {
           </CardTitle>
           <CardActions className="tiny muted">{lowCount} item(s) below minimum</CardActions>
         </CardHeader>
-        <Table>
+        <Table className="min-w-[680px]">
           <THead>
             <TR>
               <TH>Item</TH>
@@ -105,6 +105,7 @@ export function StockPage() {
                       <Button
                         size="sm"
                         type="button"
+                        className="h-10 min-w-10 px-2.5"
                         data-adj={`${i.id}:-1`}
                         aria-label={`Use 1 ${i.unit}`}
                         onClick={() => void adjustStock(i.id, -1)}
@@ -114,13 +115,20 @@ export function StockPage() {
                       <Button
                         size="sm"
                         type="button"
+                        className="h-10 min-w-10 px-2.5"
                         data-adj={`${i.id}:1`}
                         aria-label={`Add 1 ${i.unit}`}
                         onClick={() => void adjustStock(i.id, 1)}
                       >
                         <Icon name="plus" size={14} />
                       </Button>
-                      <Button size="sm" type="button" data-adj={`${i.id}:10`} onClick={() => void adjustStock(i.id, 10)}>
+                      <Button
+                        size="sm"
+                        type="button"
+                        className="h-10 px-2.5"
+                        data-adj={`${i.id}:10`}
+                        onClick={() => void adjustStock(i.id, 10)}
+                      >
                         +10
                       </Button>
                     </div>

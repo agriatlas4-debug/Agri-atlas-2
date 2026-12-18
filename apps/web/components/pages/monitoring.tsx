@@ -68,7 +68,7 @@ export function MonitoringPage() {
       ) : null;
 
     return (
-      <Table>
+      <Table className="min-w-[620px]">
         <THead>
           <TR>
             <TH>Parameter</TH>
@@ -87,7 +87,7 @@ export function MonitoringPage() {
   };
 
   const specMatrix = (
-    <Table>
+    <Table className="min-w-[760px]">
       <THead>
         <TR>
           <TH>Parameter</TH>
@@ -155,7 +155,9 @@ export function MonitoringPage() {
           <TabsTrigger value="soil">
             <Icon name="sprout" size={16} /> Soil &amp; root zone
           </TabsTrigger>
-          <TabsTrigger value="spec">Spec by stage</TabsTrigger>
+          <TabsTrigger value="spec">
+            <Icon name="cal" size={16} /> Spec by stage
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="air">
           <Card>
@@ -180,7 +182,9 @@ export function MonitoringPage() {
         <TabsContent value="spec">
           <Card>
             <CardHeader>
-              <CardTitle>Kinigi spec by stage</CardTitle>
+              <CardTitle>
+                <Icon name="cal" size={18} /> Kinigi spec by stage
+              </CardTitle>
               <CardActions className="tiny muted">
                 Optimal range, then critical limits. Current stage highlighted.
               </CardActions>

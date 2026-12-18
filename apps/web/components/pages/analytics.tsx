@@ -6,6 +6,7 @@
    all-channel snapshot.
    ========================================================================== */
 
+import Link from "next/link";
 import {
   Activity,
   ArrowDown,
@@ -16,15 +17,17 @@ import {
   Download,
   Info,
   Minus,
+  Radio,
   RefreshCw,
   Table2,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { ChartSkeleton } from "@/components/skeletons";
+import { ChartSkeleton, TableSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -310,25 +313,49 @@ export function AnalyticsPage() {
 
         {view === "table" ? (
           initialLoading ? (
-            <ChartSkeleton height={260} />
+            <TableSkeleton rows={5} />
           ) : historyError && points.length === 0 ? (
-            <div className="empty ana-empty" role="alert">
-              <Info size={26} strokeWidth={1.8} aria-hidden="true" />
-              <div className="font-semibold">Could not load history</div>
-              <div className="small">{historyError}</div>
-              <Button type="button" size="sm" onClick={reloadHistory}>
-                <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
-                Retry
-              </Button>
-            </div>
+            <EmptyState
+              icon={Info}
+              tone="crit"
+              role="alert"
+              title="Could not load history"
+              description={historyError}
+              action={
+                <>
+                  <Button type="button" variant="primary" size="sm" onClick={reloadHistory}>
+                    <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
+                    Try again
+                  </Button>
+                  <Button asChild size="sm">
+                    <Link href="/monitoring">
+                      <Radio size={13} strokeWidth={1.9} aria-hidden="true" />
+                      Open monitoring
+                    </Link>
+                  </Button>
+                </>
+              }
+            />
           ) : points.length === 0 ? (
-            <div className="empty ana-empty">
-              <DatabaseZap size={26} strokeWidth={1.8} aria-hidden="true" />
-              <div className="font-semibold">No history yet</div>
-              <div className="small">
-                Readings are stored every minute as the board reports — come back after the first samples arrive.
-              </div>
-            </div>
+            <EmptyState
+              icon={DatabaseZap}
+              title="No history yet"
+              description="Readings are stored every minute as the board reports. Come back after the first samples arrive, or check live readings on Monitoring."
+              action={
+                <>
+                  <Button asChild variant="primary" size="sm">
+                    <Link href="/monitoring">
+                      <Radio size={13} strokeWidth={1.9} aria-hidden="true" />
+                      Open monitoring
+                    </Link>
+                  </Button>
+                  <Button type="button" size="sm" onClick={reloadHistory}>
+                    <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
+                    Refresh
+                  </Button>
+                </>
+              }
+            />
           ) : (
             <div className="ana-table-wrap" style={{ maxHeight: 340 }}>
               <Table aria-label={`${p.label} samples in the last ${rangeLabel}`}>
@@ -361,23 +388,47 @@ export function AnalyticsPage() {
         ) : initialLoading ? (
           <ChartSkeleton height={260} />
         ) : historyError && points.length === 0 ? (
-          <div className="empty ana-empty" role="alert">
-            <Info size={26} strokeWidth={1.8} aria-hidden="true" />
-            <div className="font-semibold">Could not load history</div>
-            <div className="small">{historyError}</div>
-            <Button type="button" size="sm" onClick={reloadHistory}>
-              <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
-              Retry
-            </Button>
-          </div>
+          <EmptyState
+            icon={Info}
+            tone="crit"
+            role="alert"
+            title="Could not load history"
+            description={historyError}
+            action={
+              <>
+                <Button type="button" variant="primary" size="sm" onClick={reloadHistory}>
+                  <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Try again
+                </Button>
+                <Button asChild size="sm">
+                  <Link href="/monitoring">
+                    <Radio size={13} strokeWidth={1.9} aria-hidden="true" />
+                    Open monitoring
+                  </Link>
+                </Button>
+              </>
+            }
+          />
         ) : points.length === 0 ? (
-          <div className="empty ana-empty">
-            <DatabaseZap size={26} strokeWidth={1.8} aria-hidden="true" />
-            <div className="font-semibold">No history yet</div>
-            <div className="small">
-              Readings are stored every minute as the board reports — come back after the first samples arrive.
-            </div>
-          </div>
+          <EmptyState
+            icon={DatabaseZap}
+            title="No history yet"
+            description="Readings are stored every minute as the board reports. Come back after the first samples arrive, or check live readings on Monitoring."
+            action={
+              <>
+                <Button asChild variant="primary" size="sm">
+                  <Link href="/monitoring">
+                    <Radio size={13} strokeWidth={1.9} aria-hidden="true" />
+                    Open monitoring
+                  </Link>
+                </Button>
+                <Button type="button" size="sm" onClick={reloadHistory}>
+                  <RefreshCw size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Refresh
+                </Button>
+              </>
+            }
+          />
         ) : (
           <LineChart
             series={[{ color, pts: points }]}
@@ -484,7 +535,19 @@ export function AnalyticsPage() {
               <span>No optimal range is defined for {p.label.toLowerCase()} at this stage.</span>
             </div>
           ) : stats.count === 0 ? (
-            <div className="empty">No samples in this range.</div>
+            <EmptyState
+              icon={Activity}
+              title="No samples in this range"
+              description={`Nothing was stored in the ${rangeLabel} window. Try a wider range to see more of the history.`}
+              className="py-7"
+              action={
+                chartRange !== 168 ? (
+                  <Button type="button" size="sm" onClick={() => setChartRange(168)}>
+                    Show 7 d
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <>
               <div className="flex items-baseline gap-2">
@@ -525,7 +588,7 @@ export function AnalyticsPage() {
           )}
         </Card>
 
-        <Card>
+        <Card aria-busy={initialLoading}>
           <CardHeader>
             <CardTitle>
               <Table2 size={18} strokeWidth={1.9} aria-hidden="true" />
@@ -535,8 +598,23 @@ export function AnalyticsPage() {
               <span className="tiny muted">Click a row to chart it</span>
             </CardActions>
           </CardHeader>
-          {latest === 0 ? (
-            <div className="empty">No history yet.</div>
+          {initialLoading ? (
+            <TableSkeleton rows={5} />
+          ) : latest === 0 ? (
+            <EmptyState
+              icon={DatabaseZap}
+              title="No history yet"
+              description="Saved samples for every channel will appear here once the board starts reporting."
+              className="py-7"
+              action={
+                <Button asChild variant="primary" size="sm">
+                  <Link href="/monitoring">
+                    <Radio size={13} strokeWidth={1.9} aria-hidden="true" />
+                    Open monitoring
+                  </Link>
+                </Button>
+              }
+            />
           ) : (
             <div className="ana-table-wrap">
               <Table aria-label="All channels snapshot">

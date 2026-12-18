@@ -8,13 +8,14 @@
    ========================================================================== */
 
 import type { Level } from "@agri/contracts";
-import { Droplets, StickyNote } from "lucide-react";
+import { ClipboardCheck, Droplets, StickyNote } from "lucide-react";
 import { useState } from "react";
 
 import { CamCard, DiseaseRiskBand, PhotoCard, SoilNow } from "@/components/cards";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -170,7 +171,9 @@ export function HealthPage() {
       <div className="grid g-main items-start">
         <Card>
           <CardHeader>
-            <CardTitle>Field check</CardTitle>
+            <CardTitle>
+              <Icon name="leaf" size={18} /> Field check
+            </CardTitle>
             <CardActions className="tiny muted">Tick what you see on the plants</CardActions>
           </CardHeader>
           <p className="small muted" style={{ margin: 0 }}>
@@ -311,7 +314,9 @@ export function HealthPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Field assessment log</CardTitle>
+            <CardTitle>
+              <Icon name="cal" size={18} /> Field assessment log
+            </CardTitle>
             <CardActions className="tiny muted">
               {inspections.length ? `${inspections.length} recorded` : ""}
             </CardActions>
@@ -335,7 +340,17 @@ export function HealthPage() {
               ))}
             </div>
           ) : (
-            <div className="small muted">No field assessments yet. Field-check entries are saved on the farm server.</div>
+            <EmptyState
+              icon={ClipboardCheck}
+              title="No field assessments yet"
+              description="Record the signs you see on the plants; each field-check entry is saved on the farm server."
+              className="py-7"
+              action={
+                <Button type="button" variant="primary" size="sm" onClick={() => setCheckOpen(true)}>
+                  <Icon name="check" size={15} /> Open field check
+                </Button>
+              }
+            />
           )}
         </Card>
       </div>

@@ -13,22 +13,13 @@ import { LogOut, X } from "lucide-react";
 import { AlertsBell } from "@/components/alerts-bell";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
+import { accountName as accountNameFor, initialsFor } from "@/lib/account";
 import { Icon } from "@/lib/icons";
 import { PAGES, pageForPath } from "@/lib/config";
 import { dayNow, stageNow } from "@/lib/time";
 import { useAuth } from "@/state/auth-provider";
 import { useFarm } from "@/state/farm-provider";
 import { toast } from "@/lib/toast";
-
-function initialsFor(value: string): string {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  const firstPart = parts[0];
-  if (!firstPart) return "?";
-  const lastPart = parts[parts.length - 1];
-  const first = Array.from(firstPart)[0] ?? "";
-  const last = lastPart && lastPart !== firstPart ? (Array.from(lastPart)[0] ?? "") : "";
-  return (last ? `${first}${last}` : Array.from(firstPart).slice(0, 2).join("")).toUpperCase();
-}
 
 const BRAND_MARK = (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -119,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         ? "Waiting for the board"
         : "Board offline";
   const statusOk = Boolean(device?.online) || (connected && !device?.last_seen);
-  const accountName = user?.name?.trim() || user?.username.trim() || settings.manager.trim() || "Farm member";
+  const accountName = accountNameFor(user, settings.manager.trim() || "Farm member");
 
   return (
     <div className={`app${open ? " open" : ""}`} id="app">

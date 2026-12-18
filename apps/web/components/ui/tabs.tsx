@@ -119,7 +119,7 @@ export function TabsTrigger({
       className={cn(
         "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 border-0 bg-card px-5 py-3 text-sm font-semibold whitespace-nowrap text-ink-2",
         "hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf-2",
-        "data-[state=active]:bg-leaf data-[state=active]:text-white",
+        "data-[state=active]:bg-leaf data-[state=active]:text-on-leaf",
         "[&:not(:first-child)]:border-l [&:not(:first-child)]:border-line",
         className,
       )}

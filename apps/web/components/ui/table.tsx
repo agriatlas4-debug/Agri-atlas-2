@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  */
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]">
       <table className={cn("w-full border-collapse text-[13.5px]", className)} {...props} />
     </div>
   );
@@ -32,7 +32,7 @@ export function TH({ className, ...props }: ComponentProps<"th">) {
   return (
     <th
       className={cn(
-        "border-b border-line px-2.5 py-2 text-left text-[12.5px] font-semibold whitespace-nowrap text-ink-2",
+        "border-b border-line px-2.5 py-2.5 text-left text-[12.5px] font-semibold whitespace-nowrap text-ink-2",
         className,
       )}
       {...props}
@@ -43,7 +43,7 @@ export function TH({ className, ...props }: ComponentProps<"th">) {
 export function TD({ className, ...props }: ComponentProps<"td">) {
   return (
     <td
-      className={cn("border-b border-line px-2.5 py-[9px] align-middle", className)}
+      className={cn("border-b border-line px-2.5 py-2.5 align-middle", className)}
       {...props}
     />
   );

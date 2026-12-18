@@ -17,7 +17,7 @@ const badgeVariants = cva(
         crit: "bg-crit-bg text-crit",
         info: "bg-info-bg text-info",
         none: "bg-bg text-ink-3",
-        count: "grid min-w-5 place-items-center rounded-[10px] bg-crit px-1.5 py-0 text-xs font-bold text-white",
+        count: "grid min-w-5 place-items-center rounded-[10px] bg-crit px-1.5 py-0 text-xs font-bold text-on-leaf",
       },
     },
     defaultVariants: { tone: "none" },

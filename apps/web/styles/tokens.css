@@ -78,7 +78,7 @@
 
   --bg: #0a1a14;
   --card: #10241b;
-  --line: #1e3a2c;
+  --line: #2c513f;
   --sprout: #14301f;
 
   --ink: #e8f2ea;
@@ -87,7 +87,7 @@
 
   /* fields sit on the card, so they take the page fill to read as inset */
   --field-bg: #0a1a14;
-  --field-line: #1e3a2c;
+  --field-line: #46765f;
   --field-ink: #e8f2ea;
   --field-placeholder: #8ba295;
   --field-focus: #a5e8c4;

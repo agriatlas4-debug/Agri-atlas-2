@@ -9,6 +9,7 @@
    ========================================================================== */
 
 import type { AlertEvent, PlantHealthResponse, PlantRiskLevel, SensorChannel } from "@agri/contracts";
+import { ShieldAlert } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ACTUATORS, CYCLE_END, ON_WORD, P, STAGES, param, type RangeSpec } from "@/lib/config";
@@ -27,6 +28,7 @@ import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartSkeleton } from "@/components/skeletons";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -343,14 +345,14 @@ export function CamCard({ compact = false }: { compact?: boolean }) {
         </CardTitle>
         <CardActions>
           <span className="text-[12.5px]">
-            <span className={`dot${online ? "" : " crit"}`} />
+            <span className={`dot${online ? "" : " crit"}`} aria-hidden="true" />
             {online ? "Snapshot" : "Board offline"}
           </span>
         </CardActions>
       </CardHeader>
       <div className="cam" id="cam">
         {!hasFrame || failed ? (
-          <div className="cam-error small muted">
+          <div className="cam-error small muted" role="status">
             {online
               ? "No snapshot yet. Use \u201cAsk the board for a photo check\u201d below to capture one."
               : "The board has not reported recently. The last stored snapshot appears when it reconnects."}
@@ -770,9 +772,13 @@ export function PhotoCard({ showRequest = true }: { showRequest?: boolean }) {
       <p className="tiny muted mt-2 mb-0">Capture tip: one leaf, close, even light, filling the frame.</p>
       {vision ? (
         vision.busy ? (
-          <p className="small muted">Analysing…</p>
+          <p className="small muted" role="status">
+            Analysing…
+          </p>
         ) : vision.error ? (
-          <p className="small text-crit">{vision.error}</p>
+          <p className="small text-crit" role="alert">
+            {vision.error}
+          </p>
         ) : (
           <div className={`result ${tone(vision.label ?? "")} mt-3`}>
             <h3>
@@ -871,14 +877,16 @@ export function DiseaseRiskBand() {
 
   if (!plantHealth) {
     return (
-      <Card aria-label="Disease risk">
+      <Card aria-label="Disease risk" aria-busy="true">
         {head}
-        <div className="grid gap-2">
-          <Skeleton className="h-3.5 w-1/4" />
-          <Skeleton className="h-8 w-1/3" />
-          <Skeleton className="h-3.5 w-full" />
+        <div role="status" aria-label="Loading disease risk" className="grid gap-2">
+          <div className="grid gap-2" aria-hidden="true">
+            <Skeleton className="h-3.5 w-1/4" />
+            <Skeleton className="h-8 w-1/3" />
+            <Skeleton className="h-3.5 w-full" />
+          </div>
+          <p className="small muted m-0">Loading the fused risk…</p>
         </div>
-        <p className="small muted mt-2 mb-0">Loading the fused risk…</p>
       </Card>
     );
   }
@@ -887,12 +895,18 @@ export function DiseaseRiskBand() {
     return (
       <Card aria-label="Disease risk">
         {head}
-        <p className="small m-0" title={plantHealth.error}>
-          No verdict yet.
-        </p>
-        <p className="tiny muted mt-2 mb-0">
-          The band fills once the board has sent a leaf photo or 13 sensor samples.
-        </p>
+        <EmptyState
+          icon={ShieldAlert}
+          tone="warn"
+          className="py-6"
+          title="No verdict yet"
+          description={
+            <>
+              {plantHealth.error ? <span className="mb-1 block font-medium text-ink-2">{plantHealth.error}</span> : null}
+              The band fills once the board has sent a leaf photo or 13 sensor samples.
+            </>
+          }
+        />
       </Card>
     );
   }

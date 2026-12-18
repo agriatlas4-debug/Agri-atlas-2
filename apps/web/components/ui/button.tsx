@@ -20,7 +20,7 @@ const buttonVariants = cva(
         default: "border-line bg-card text-ink hover:border-leaf",
         primary: "border-leaf bg-leaf text-on-leaf hover:border-leaf-2 hover:bg-leaf-2",
         ghost: "border-transparent bg-transparent text-leaf hover:border-transparent hover:text-leaf-2",
-        destructive: "border-crit bg-crit text-white hover:border-crit hover:bg-crit/90",
+        destructive: "border-crit bg-crit text-on-leaf hover:border-crit hover:bg-crit/90",
       },
       size: {
         default: "px-[13px] py-[7px] text-[13.5px]",
