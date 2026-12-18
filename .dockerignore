@@ -11,8 +11,7 @@ venv
 .pytest_cache
 .ruff_cache
 
-# Node workspace: the dashboard source IS needed for the web-build stage of
-# the Dockerfile, but its installed dependencies and build artifacts are not.
+# Node workspace: the Next.js app deploys on Vercel, not in this API image.
 node_modules
 **/node_modules
 .pnpm-store
@@ -21,7 +20,7 @@ node_modules
 apps/web/.next
 apps/web/out
 
-# Fresh static export comes from the web-build stage; never from the checkout.
+# Pi-local dashboard export is never taken from the checkout.
 apps/api/static_build
 
 # Secrets and pitches stay out of the build context

@@ -2,7 +2,9 @@
    API client — thin typed wrappers over the Flask endpoints.
 
    In development the dashboard runs on :3000 and the API on :8000
-   (NEXT_PUBLIC_API_BASE). In production Flask serves both, so the base is "".
+   (NEXT_PUBLIC_API_BASE). In production the Next.js app is deployed on Vercel
+   against the hosted API (NEXT_PUBLIC_API_BASE), while Pi-local static builds
+   keep the base as "" because Flask serves both on one origin.
    ========================================================================== */
 
 import {

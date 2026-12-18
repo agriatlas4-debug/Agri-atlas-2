@@ -1,30 +1,30 @@
-# Deploy — Railway (API + dashboard)
+# Deploy — API on Railway, Next.js dashboard on Vercel
 
 The Pi stays the edge: `pi/agent.py` keeps reading sensors and driving relays.
-Railway runs the Flask API, the models, and the statically exported Next.js
-dashboard on one HTTPS domain:
+Railway runs the Flask API and the models; Vercel builds and serves the Next.js
+dashboard against that API:
 
 ```
-Browser ── HTTPS ──> Railway  (Flask + models/ + dashboard at /)
-Pi      ── HTTPS ──> Railway  (POST /api/ingest, token in the header)
+Browser ── HTTPS ──> Vercel    (Next.js dashboard)
+   │
+   └── HTTPS ──────> Railway   (Flask API + models)
+Pi      ── HTTPS ──> Railway   (POST /api/ingest, token in the header)
 ```
 
-`Dockerfile` is multi-stage: a Node stage runs `pnpm build:web:static` and the
-Python stage copies `apps/web/out` to `apps/api/static_build`, which Flask
-serves on the same origin (`apps/api/agri_api/web.py`). Same-origin hosting
-means no CORS list and no cross-site cookies.
+`Dockerfile` contains only the Python API and models. The dashboard is built
+by Vercel from `apps/web`; cross-site sessions use `AGRI_COOKIE_SAMESITE=none`,
+CORS allows the Vercel origin, and `AGRI_DASHBOARD_URL` sends browsers opening
+the Railway domain to the Vercel dashboard.
 
-## 1. Railway — API + dashboard
+## 1. Railway — API only
 
 ### 1.1 Create the service
 
 1. <https://railway.com/new> → **Deploy from GitHub repo**.
-2. Railway reads `railway.json` and builds the multi-stage `Dockerfile`. Do
-   **not** set a root directory — `config.py` resolves models as `parents[3]`
-   and the web build runs from the workspace root, so the image must keep the
-   repo layout.
-3. Redeploy after pushing to the connected branch. The dashboard is rebuilt
-   with every image build; there is no separate frontend deploy.
+2. Railway reads `railway.json` and builds the `Dockerfile`. Do **not** set a
+   root directory — `config.py` resolves models as `parents[3]`, so the image
+   must keep the repo layout.
+3. Redeploy after pushing to the connected branch.
 
 ### 1.2 Add PostgreSQL
 
@@ -45,13 +45,11 @@ Service → **Variables** → add (`.env.example` in the repo mirrors this list)
 | `AGRI_PLANTING` | `2026-08-10` |
 | `AGRI_SEASON` | `1` |
 | `AGRI_COOKIE_SECURE` | `1` |
-| `AGRI_COOKIE_SAMESITE` | `lax` (dashboard and API share one domain) |
+| `AGRI_COOKIE_SAMESITE` | `none` (dashboard on Vercel, API on Railway) |
+| `AGRI_CORS_ORIGINS` | your Vercel origin, e.g. `https://your-app.vercel.app` |
+| `AGRI_DASHBOARD_URL` | the Vercel dashboard URL; `/` on Railway redirects there |
+| `AGRI_PROXY_DEPTH` | `1` on Railway |
 | `AGRI_DB_FALLBACK` | `0` (fail loudly if Postgres is unreachable) |
-
-With the dashboard on the same origin these are no longer required:
-`AGRI_CORS_ORIGINS` (same-origin requests need no CORS) and
-`AGRI_DASHBOARD_URL` (only used to redirect `/` when no dashboard build is
-present). Leave them unset.
 
 Optional: `AGRI_STALE_SECONDS` (900), `AGRI_LOG_SECONDS` (300),
 `AGRI_STREAM_SECONDS` (1).
@@ -59,8 +57,7 @@ Optional: `AGRI_STALE_SECONDS` (900), `AGRI_LOG_SECONDS` (300),
 ### 1.4 Public domain
 
 Service → **Settings** → **Networking** → **Generate Domain**
-(`agri-atlas-api-production.up.railway.app`), or attach `api.example.rw`.
-The dashboard is at that domain's `/` and the API under `/api/*`.
+(`agri-atlas-api.up.railway.app`), or attach `api.example.rw`.
 
 ### 1.5 Deploy and verify
 
@@ -71,18 +68,15 @@ curl -s https://<railway-domain>/api/health | jq '{ok, database, models, device}
 Expected: `"database": {"backend": "postgres", ...}`, `"models": {"forecast": true, "vision": true}`.
 First boot runs `store.migrate()`, so tables are created automatically.
 
-Open `https://<railway-domain>/` — the dashboard landing page should render.
-`/auth/sign-in/`, `/monitoring`, `/controls`, `/health`, `/settings` etc. are
-served from `apps/api/static_build`.
-
 ### 1.6 Create the first administrator
 
-`/api/auth/register` requires an allowed `Origin`, so send it explicitly:
+`/api/auth/register` requires an allowed `Origin`, so send the Vercel origin
+explicitly:
 
 ```bash
 curl -s -X POST https://<railway-domain>/api/auth/register \
   -H 'Content-Type: application/json' \
-  -H "Origin: https://<railway-domain>" \
+  -H "Origin: https://your-app.vercel.app" \
   -d '{
     "firstName": "Jean",
     "lastName": "Paul",
@@ -98,7 +92,23 @@ later accounts come from Users → Invites.
 
 ---
 
-## 2. Pi — point the agent at Railway
+## 2. Vercel — Next.js dashboard
+
+1. Import this repository into Vercel (pnpm workspace; Next.js app lives in
+   `apps/web`).
+2. Set `NEXT_PUBLIC_API_BASE=https://<railway-domain>` in the Vercel project
+   environment. If it is left unset on Vercel, `next.config.ts` defaults to
+   `https://agri-atlas-api.up.railway.app`; local dev still uses
+   `http://localhost:8000` and Pi static exports stay same-origin.
+3. Deploy. The dashboard and API are on different origins, so keep
+   `AGRI_COOKIE_SAMESITE=none`, `AGRI_COOKIE_SECURE=1`, and the Vercel origin
+   in `AGRI_CORS_ORIGINS` on Railway.
+4. Update `AGRI_CORS_ORIGINS` and `AGRI_DASHBOARD_URL` whenever the Vercel
+   domain changes, then redeploy/restart Railway.
+
+---
+
+## 3. Pi — point the agent at Railway
 
 `/etc/agri-atlas/agent.env`:
 
@@ -126,15 +136,15 @@ Railway; build it with `pnpm build:web:static` and copy `apps/web/out` to
 
 ---
 
-## 3. Check the whole path
+## 4. Check the whole path
 
 | Check | Expected |
 |---|---|
-| `GET /` on the Railway domain | Dashboard landing page HTML |
+| `GET /` on the Railway domain | redirect to the Vercel dashboard |
 | `GET /api/health` | `ok: true`, `backend: postgres` |
-| Dashboard sign-in | persists after refresh |
+| Vercel dashboard sign-in | persists after refresh |
 | Overview page | live values, not "No data" |
-| `GET /api/forecast` | `503` until 13 real rows exist, then `200` |
+| `GET /api/forecast` | `200` once the core climate channels have real rows |
 | Photo upload (Health) | returns a label (onnxruntime is in the image) |
 | Relay toggle (Controls) | Pi journal shows the command applied |
 
@@ -144,31 +154,27 @@ Railway; build it with `pnpm build:web:static` and copy `apps/web/out` to
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Build fails in web stage: `No matching distribution` / Node errors | wrong Node version | keep `node:22-bookworm-slim` (package.json needs Node >= 20.9) |
-| Build fails: `ERR_PNPM_OUTDATED_LOCKFILE` | lockfile changed without being committed | run `pnpm install` locally, commit `pnpm-lock.yaml` |
-| Build fails: `/bin/sh: pnpm: not found` | pnpm layer missing | keep the `npm install -g pnpm@12.6.0` line in the `web-build` stage |
-| Deploy succeeds but `/` redirects to a Vercel URL | `AGRI_DASHBOARD_URL` still set, meaning no `static_build` in the image | remove `AGRI_DASHBOARD_URL`; check the `COPY --from=web-build` line and that `.dockerignore` does not exclude the source needed by `web-build` |
-| `/` returns the JSON error "This host serves the Agri-Atlas API only" | same as above: image built without the dashboard | verify deploy logs show the `pnpm build:web:static` stage ran |
+| Deploy succeeds but `/` redirects to a Vercel URL | expected on the API-only Railway deploy | open the Vercel dashboard URL instead |
+| `/` returns the JSON error "This host serves the Agri-Atlas API only" | `AGRI_DASHBOARD_URL` is unset | set `AGRI_DASHBOARD_URL` to the Vercel dashboard URL |
 | **502 `connection refused` on every path** | nothing is listening: startup crash, or the `/api/health` check returns 401 | read the deploy logs; `/api/health` is public since `7217f9a`, make sure the deployed commit includes it |
 | `/api/health` 502 after deploy | app not listening on `$PORT` | `run.py` handles `PORT`; check the deploy logs |
-| Login succeeds but session is lost | cookie dropped | set `AGRI_COOKIE_SECURE=1`; keep `AGRI_COOKIE_SAMESITE=lax` on the single domain |
-| Every page "Failed to fetch" when the dashboard is hosted elsewhere | `NEXT_PUBLIC_API_BASE` unset/wrong for that separate build | set it at build time and redeploy, or serve the dashboard from this container |
+| Every page "Failed to fetch" | `NEXT_PUBLIC_API_BASE` unset/wrong for the Vercel build | set it in Vercel and redeploy |
+| Login succeeds but session is lost across origins | cookie dropped by cross-site rules | set `AGRI_COOKIE_SECURE=1`, `AGRI_COOKIE_SAMESITE=none`, and include the exact Vercel origin in `AGRI_CORS_ORIGINS` |
+| CORS error in the browser console | Vercel origin not in `AGRI_CORS_ORIGINS` | add the exact origin (scheme + host, no trailing slash) and redeploy Railway |
 | `forecast: false` in health | model file missing | keep the repo root as build context |
 | Data disappears after redeploy | no database attached | `AGRI_DATABASE_URL` must point at Postgres |
 | `database.backend` says `sqlite` though the variable is set | Postgres unreachable at boot | read `database.fallback_reason` in `/api/health`; set `AGRI_DB_FALLBACK=0` to make it fatal |
 | password visible in `/api/health` | malformed DSN (quotes, unresolved `${{...}}`) | paste the reference without quotes; it now prints `<invalid dsn>` instead |
 | `no pq wrapper available` | psycopg without binary wheel | `psycopg[binary]` is in requirements |
-| Site unreachable from some networks (e.g. `*.vercel.app` blocked locally) | dashboard hosted on a separately deployed provider | Railway serves the dashboard itself; no Vercel deploy is needed |
 | SSE reconnects every second | proxy buffering | talk to Railway directly, not through a separate proxy/rewrite |
 
 ## Costs / limits to expect
 
-- The image grows by the dashboard export (a few MB of HTML/JS) plus the
-  Node build stage runs during builds but is discarded from the final image.
-  The web build adds ~1–2 minutes to a cold build.
 - Railway image is ~700 MB (onnxruntime + pandas + LightGBM). If you never
   upload photos from the dashboard, dropping `onnxruntime` and `pillow` from
   `apps/api/requirements.txt` cuts it roughly in half; `/api/vision` then
   returns 503 and the Pi keeps classifying locally.
+- Vercel builds and serves the Next.js dashboard separately; the Railway image
+  does not include a Node build stage.
 - Upload body limit is 16 MB (`MAX_CONTENT_LENGTH`).
 - `GET /api/stream` is a long-lived SSE connection; one per open dashboard tab.

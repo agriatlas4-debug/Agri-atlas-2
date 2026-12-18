@@ -16,8 +16,17 @@ import type { NextConfig } from "next";
  */
 const staticExport = process.env.NEXT_BUILD_TARGET === "static";
 
+// Vercel builds the dashboard separately from the API. Default to the hosted
+// API when the Vercel project has no NEXT_PUBLIC_API_BASE configured; local,
+// static-export (Pi) and explicit env builds keep their own base.
+const vercelApiBase =
+  process.env.VERCEL && !process.env.NEXT_PUBLIC_API_BASE
+    ? "https://agri-atlas-api.up.railway.app"
+    : undefined;
+
 const nextConfig: NextConfig = {
   output: staticExport ? "export" : undefined,
+  env: vercelApiBase ? { NEXT_PUBLIC_API_BASE: vercelApiBase } : undefined,
   trailingSlash: true,
   reactStrictMode: true,
   transpilePackages: ["@agri/contracts"],

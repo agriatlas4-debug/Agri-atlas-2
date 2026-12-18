@@ -52,7 +52,7 @@ pi/camera.py                  CSI/USB capture used by the agent for photo checks
 apps/api/                     Flask API: ingest, rules, SQLite/PostgreSQL + CSV log, SSE, forecast, vision, records
 apps/api/data/                SQLite runtime store: agri-atlas.db (untracked) + sensor_log.csv (tracked export)
 apps/api/scripts/             one-off tools (SQLite → PostgreSQL copy)
-apps/web/                     Next.js dashboard (static export for Railway/Pi, normal build for Vercel)
+apps/web/                     Next.js dashboard (Vercel or local/static build served by Flask)
 packages/contracts/           shared TypeScript wire contract
 data/                         training/capture scratch (setup_data.sh, vision/, forecast/, pi/capture_dataset.py)
 models/                       trained models (ready to use)
@@ -94,12 +94,9 @@ of the app is farming/greenhouse only.
 The pages are React components in `apps/web/components/pages/`, one route per
 directory under `apps/web/app/`, and the wire types come from
 `@agri/contracts`. `pnpm build:web` makes a normal Next build (`.next`) for
-Vercel; `pnpm build:web:static` exports the site to `apps/web/out`. The Railway
-`Dockerfile` builds that export in a Node stage and copies it to
-`apps/api/static_build`, so the same Flask container serves the dashboard at `/`
-and the API under `/api/*` on one origin (no CORS or cross-site cookies). On
-the Pi, copy `apps/web/out` to `apps/api/static_build` manually so Flask serves
-the dashboard on the same port as the API (the Pi has no Node runtime).
+Vercel; `pnpm build:web:static` exports the site to `apps/web/out` for a
+Pi-local Flask build. The Railway `Dockerfile` packages only the API and
+models; the dashboard deploys separately on Vercel against that API.
 
 ## Accounts and access
 
@@ -215,14 +212,17 @@ python pi/agent.py
 # periodic photo check:          AGRI_VISION_SECONDS=3600
 ```
 
-### Hosted (Railway)
+### Hosted (Railway API + Vercel dashboard)
 
-`Dockerfile`, `railway.json` and `.dockerignore` deploy the API and dashboard
-together to Railway. The image's Node stage runs `pnpm build:web:static` and
-the Python stage copies the export to `apps/api/static_build`, so Flask serves
-the dashboard at `/` on the same domain as the API — one service, no Vercel
-needed. Railway needs the Postgres plugin (`AGRI_DATABASE_URL`) because the
-container filesystem is ephemeral. Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
+`Dockerfile`, `railway.json` and `.dockerignore` deploy the API and models to
+Railway. The Next.js dashboard deploys separately on Vercel, configured with
+`NEXT_PUBLIC_API_BASE` pointing at the Railway API (it defaults to
+`https://agri-atlas-api.up.railway.app` when left unset on Vercel). Set
+`AGRI_CORS_ORIGINS` to the Vercel origin, `AGRI_COOKIE_SAMESITE=none`,
+`AGRI_COOKIE_SECURE=1`, and `AGRI_DASHBOARD_URL` to the Vercel dashboard so `/`
+on Railway redirects there. Railway needs the Postgres plugin
+(`AGRI_DATABASE_URL`) because the container filesystem is ephemeral.
+Step-by-step instructions: [`DEPLOY.md`](DEPLOY.md).
 
 `AGRI_POST_SECONDS` overrides the sampling interval; otherwise the agent follows
 the `interval_s` the API sends (default `AGRI_LOG_SECONDS`, 300). When
