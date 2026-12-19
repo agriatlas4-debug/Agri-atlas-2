@@ -550,17 +550,27 @@
   width: 40px;
   height: 40px;
   flex: none;
+  appearance: none;
   place-items: center;
   margin-right: -9px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: #63776c;
   cursor: pointer;
+  outline: none;
 }
 
 .auth-eye:hover {
-  background: #eff5ef;
+  background: transparent;
+}
+
+.auth-eye:focus,
+.auth-eye:focus-visible {
+  background: transparent;
+  outline: none;
+  box-shadow: none;
 }
 
 .auth-password-group {

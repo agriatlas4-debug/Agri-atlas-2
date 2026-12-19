@@ -19,7 +19,7 @@ export function PasswordInput({ ...props }: Omit<ComponentProps<"input">, "type"
         type="button"
         aria-label={visible ? "Hide password" : "Show password"}
         aria-pressed={visible}
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-black/5"
+        className="inline-flex h-9 w-9 shrink-0 appearance-none items-center justify-center border-0 bg-transparent p-0 text-ink-3 outline-none hover:bg-transparent focus:outline-none focus-visible:outline-none"
         onClick={() => setVisible((current) => !current)}
       >
         {visible ? (
