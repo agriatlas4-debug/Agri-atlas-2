@@ -24,6 +24,7 @@ import { dayNow, stageNow } from "@/lib/time";
 import { useFarm } from "@/state/farm-provider";
 import { cn } from "@/lib/utils";
 
+import { AlertIcon, alertLevelLabel } from "@/components/ui/alert-icon";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
@@ -298,22 +299,23 @@ export function AlertRows({ list, max = 4 }: { list: AlertEvent[]; max?: number 
     return <div className="empty">No alerts. Every reading is inside the Kinigi spec.</div>;
   }
   return (
-    <div className="list">
+    <div className="flex flex-col gap-2.5">
       {list.slice(0, max).map((e) => (
-        <div key={e.id} className="row">
-          <div className={`aic ${e.level}`}>{e.level === "info" ? "i" : "!"}</div>
-          <div className="grow">
-            <div className="t">{e.title}</div>
-            <div className="d">{e.detail}</div>
+        <article key={e.id} className={`alert-item ${e.level}`}>
+          <AlertIcon level={e.level} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+              <h3 className="m-0 text-sm leading-snug font-bold">{e.title}</h3>
+              <span className="shrink-0 text-[11.5px] leading-5 font-medium tabular-nums text-ink-3">
+                {tm(e.t)}
+              </span>
+            </div>
+            {e.detail ? <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-ink-2">{e.detail}</p> : null}
+            <div className="mt-2">
+              <Badge tone={badgeTone(e.level)}>{alertLevelLabel(e.level)}</Badge>
+            </div>
           </div>
-          <div className="tiny muted num text-right">
-            {tm(e.t)}
-            <br />
-            <Badge tone={badgeTone(e.level)} className="mt-1">
-              {e.level === "crit" ? "Critical" : e.level === "warn" ? "Warning" : "Info"}
-            </Badge>
-          </div>
-        </div>
+        </article>
       ))}
     </div>
   );
@@ -656,13 +658,13 @@ export function AiCard() {
         </TBody>
       </Table>
       {warnings.length ? (
-        <div className="list mt-2">
+        <div className="mt-3 flex flex-col gap-2">
           {warnings.map((w) => (
-            <div key={w.action + w.message} className="row">
-              <div className={`aic ${w.level}`}>!</div>
-              <div className="grow">
-                <div className="t">{w.action}</div>
-                <div className="d">{w.message}</div>
+            <div key={w.action + w.message} className={`alert-item ${w.level}`}>
+              <AlertIcon level={w.level} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm leading-snug font-bold">{w.action}</div>
+                <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-ink-2">{w.message}</p>
               </div>
             </div>
           ))}

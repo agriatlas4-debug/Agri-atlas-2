@@ -53,6 +53,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { AlertIcon } from "@/components/ui/alert-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardActions, CardHeader, CardTitle } from "@/components/ui/card";
@@ -564,10 +565,8 @@ export function ControlsPage() {
             {hits.length ? (
               <div className="flex flex-col gap-2">
                 {hits.map((hit) => (
-                  <div key={hit.id} className="flex items-start gap-3 rounded-md border border-line px-3 py-2.5">
-                    <div className={cn("aic size-8 text-xs", hit.level)} aria-hidden="true">
-                      !
-                    </div>
+                  <div key={hit.id} className={`alert-item ${hit.level}`}>
+                    <AlertIcon level={hit.level} />
                     <div className="min-w-0 grow">
                       <div className="text-sm leading-snug font-semibold">{hit.msg}</div>
                       <div className="mt-0.5 text-xs text-ink-3">

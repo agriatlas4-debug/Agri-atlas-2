@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { Bell, BellRing, CheckCheck, Trash2 } from "lucide-react";
 
+import { AlertIcon, alertLevelLabel } from "@/components/ui/alert-icon";
 import { Badge, badgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
@@ -71,33 +72,42 @@ export function AlertsBell() {
                 <p className="small muted m-0">No notifications yet. Alerts from sensors, rules and forecasts will appear here.</p>
               </div>
             ) : (
-              <div className="list">
+              <div className="flex flex-col gap-2.5">
                 {alerts.map((alert) => (
-                  <div key={alert.id} className="row">
-                    <div className={`aic ${alert.level}`}>{alert.level === "info" ? "i" : "!"}</div>
-                    <div className="grow">
-                      <div className={alert.ack ? "t" : "t font-semibold"}>{alert.title}</div>
-                      {alert.detail ? <div className="d">{alert.detail}</div> : null}
-                      {!alert.ack ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="mt-1 px-0"
-                          disabled={readOnly}
-                          onClick={() => void act(() => ackAlert(alert.id), "Could not mark alert as read")}
+                  <article key={alert.id} className={`alert-item ${alert.level}`}>
+                    <AlertIcon level={alert.level} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                        <h3
+                          className={`m-0 text-sm leading-snug ${alert.ack ? "font-semibold" : "font-bold"}`}
                         >
-                          Mark read
-                        </Button>
+                          {alert.title}
+                        </h3>
+                        <span className="shrink-0 text-[11.5px] leading-5 font-medium tabular-nums text-ink-3">
+                          {tm(alert.t)}
+                        </span>
+                      </div>
+                      {alert.detail ? (
+                        <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-ink-2">{alert.detail}</p>
                       ) : null}
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <Badge tone={badgeTone(alert.level)}>{alertLevelLabel(alert.level)}</Badge>
+                        {!alert.ack ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="px-0 py-0 text-[12px]"
+                            disabled={readOnly}
+                            onClick={() => void act(() => ackAlert(alert.id), "Could not mark alert as read")}
+                          >
+                            Mark read
+                          </Button>
+                        ) : (
+                          <span className="text-[11.5px] font-medium text-ink-3">Read</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="tiny muted num text-right">
-                      {tm(alert.t)}
-                      <br />
-                      <Badge tone={badgeTone(alert.level)} className="mt-1">
-                        {alert.level === "crit" ? "Critical" : alert.level === "warn" ? "Warning" : alert.level === "good" ? "Good" : "Info"}
-                      </Badge>
-                    </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
