@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 
 import { RouteFrame } from "@/components/route-frame";
+import { Toaster } from "@/components/ui/toaster";
 
 import "./globals.css";
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <body>
         <RouteFrame>{children}</RouteFrame>
+        <Toaster />
       </body>
     </html>
   );

@@ -46,12 +46,14 @@ import { emptyActuators, normalizeRuleOverview, runRules, type RuleHit } from "@
 import { describeSensorFault } from "@/lib/sensor-faults";
 import { classify, fmtRange, stageForDay, type Classification, type Level as SpecLevel, type Point } from "@/lib/spec";
 import { dayNow } from "@/lib/time";
+import { alertToast } from "@/lib/toast";
 import { isoDateError } from "@/lib/validation";
 
 const RANK: Record<string, number> = { none: 0, good: 0, warn: 1, crit: 2 };
 const ALERT_LEVELS: Level[] = ["info", "good", "warn", "crit"];
 const HISTORY_MAX_MS = ANALYTICS_MAX_HOURS * 3600e3;
 const HISTORY_MIN_HOURS = 24;
+const FAULT_TOAST_MS = 30 * 60_000;
 
 const DEFAULT_SETTINGS: FarmSettings = {
   farm: "Kinigi greenhouse A",
@@ -486,6 +488,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const chartRangeRef = useRef(chartRange);
   const loadedHistoryRangeRef = useRef(0);
   const historyRequestRef = useRef(0);
+  const faultToastRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -926,9 +929,22 @@ export function FarmProvider({ children }: { children: ReactNode }) {
             "ai:" + warning.message.slice(0, 40),
           );
         }
+        const now = Date.now();
+        const activeFaults = new Set<string>();
         for (const fault of result.sensor_faults ?? []) {
           const copy = describeSensorFault(fault);
           void pushAlert("warn", copy.title, copy.detail, "fault:" + fault.sensor);
+          // Show a bottom toast the first time a fault is seen in this session,
+          // and again after 30 minutes if it is still active.
+          const key = String(fault.sensor ?? "unknown");
+          activeFaults.add(key);
+          if (now - (faultToastRef.current[key] ?? 0) >= FAULT_TOAST_MS) {
+            faultToastRef.current[key] = now;
+            alertToast({ level: "warn", title: copy.title, detail: copy.detail });
+          }
+        }
+        for (const key of Object.keys(faultToastRef.current)) {
+          if (!activeFaults.has(key)) delete faultToastRef.current[key];
         }
       }
     } catch {

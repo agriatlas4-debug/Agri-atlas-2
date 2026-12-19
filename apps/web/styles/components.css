@@ -820,18 +820,116 @@ label.f {
   line-height: 1.5;
 }
 
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
+/* Sonner toast stack (components/ui/toaster.tsx). Small status toasts are the
+   dark forest pill; alert toasts carry .alert-item + level and reuse the
+   dashboard warning card palette. */
+.agri-toaster[data-sonner-toaster] {
+  --width: min(460px, calc(100vw - 24px));
+  font-family: inherit;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast {
+  padding: 10px 16px;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
   background: var(--forest);
   color: #fff;
-  padding: 10px 16px;
-  border-radius: 10px;
   font-size: 14px;
-  z-index: 50;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .2);
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast [data-title] {
+  font-weight: 500;
+  line-height: 1.35;
+  color: inherit;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item {
+  width: 100%;
+  padding: 12px 13px;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item.warn {
+  border-color: color-mix(in srgb, var(--warn) 28%, var(--line));
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn-bg) 72%, var(--card));
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item.crit {
+  border-color: color-mix(in srgb, var(--crit) 28%, var(--line));
+  border-left-color: var(--crit);
+  background: color-mix(in srgb, var(--crit-bg) 72%, var(--card));
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item.info {
+  border-color: color-mix(in srgb, var(--info) 28%, var(--line));
+  border-left-color: var(--info);
+  background: color-mix(in srgb, var(--info-bg) 72%, var(--card));
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item.good {
+  border-color: color-mix(in srgb, var(--good) 28%, var(--line));
+  border-left-color: var(--good);
+  background: color-mix(in srgb, var(--good-bg) 72%, var(--card));
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item [data-icon] {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  margin: 0;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item [data-content] {
+  gap: 0;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item [data-title] {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"].agri-toast.alert-item [data-description] {
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+  position: static;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-self: center;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 6px;
+  background: transparent !important;
+  color: currentColor;
+  opacity: .65;
+  transform: none;
+  box-shadow: none;
+}
+
+.agri-toaster[data-sonner-toaster] [data-sonner-toast] [data-close-button]:hover,
+.agri-toaster[data-sonner-toaster] [data-sonner-toast] [data-close-button]:focus-visible {
+  background: transparent !important;
+  opacity: 1;
 }
 
 /* ---------------------------------------------------------------- 404 */
