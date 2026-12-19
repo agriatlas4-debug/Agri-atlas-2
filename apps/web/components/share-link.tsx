@@ -70,7 +70,7 @@ export function ShareLink() {
 
   const [details, setDetails] = useState<api.GuestLinkDetails | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [qrExpanded, setQrExpanded] = useState(false);
   const [origin, setOrigin] = useState("");
@@ -80,28 +80,79 @@ export function ShareLink() {
     setOrigin(window.location.origin);
   }, []);
 
+  // Opening a scanned QR link is the sign-in: there is no "Continue" tap.
+  // A browser without a session exchanges the token for a read-only Guest
+  // session and goes straight to the dashboard. An already signed-in Guest is
+  // sent there too; an Admin/Viewer previewing the share page keeps their
+  // session and sees the QR/details.
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     setLoading(true);
     setError("");
-    api
-      .fetchGuestDetails(token)
-      .then((result) => {
+    setDetails(null);
+
+    const loadDetails = async () => {
+      try {
+        const result = await api.fetchGuestDetails(token);
         if (active) setDetails(result);
-      })
-      .catch((reason: unknown) => {
+      } catch (reason) {
         if (!active) return;
         setDetails(null);
         setError(reason instanceof Error ? reason.message : "This guest link is invalid or has expired.");
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void (async () => {
+      let session: api.AuthSession | null = null;
+      try {
+        session = await api.fetchAuthSession();
+      } catch {
+        // The guest exchange below reports the real API/network error.
+      }
+      if (!active) return;
+      if (session?.authenticated && session.user) {
+        if (session.user.role === "Guest") {
+          router.replace("/overview");
+          return;
+        }
+        await loadDetails();
+        return;
+      }
+
+      try {
+        await api.signInAsGuest(token);
+        if (!active) return;
+        router.replace("/overview");
+      } catch (reason) {
+        if (!active) return;
+        const message =
+          reason instanceof Error ? reason.message : "This guest link is invalid or has expired.";
+        // If the token itself is valid (for example a transient cookie or API
+        // problem), still show the share page details with the error.
+        try {
+          const result = await api.fetchGuestDetails(token);
+          if (!active) return;
+          setDetails(result);
+        } catch {
+          if (active) setDetails(null);
+        }
+        if (active) {
+          setError(message);
+          setLoading(false);
+        }
+      }
+    })();
+
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [router, token]);
 
   const shareUrl = useMemo(() => {
     if (!token || !origin) return "";
@@ -162,15 +213,15 @@ export function ShareLink() {
             Share this link with a guest
           </h1>
           <p className="mt-2 mb-0 max-w-[580px] text-[15px] leading-relaxed text-[#68766f]">
-            They scan the QR code or open this page to view the greenhouse dashboard read-only. No account or
-            password is needed until the link expires or is revoked.
+            They scan the QR code or open this page to sign in as a Guest and view the greenhouse dashboard
+            read-only. No account or password is needed until the link expires or is revoked.
           </p>
         </header>
 
         {loading && !details ? (
           <div className="flex items-center gap-3 rounded-2xl border border-[#d7e2da] bg-white px-4 py-6" role="status">
             <span className="status-spinner text-[#07533d]" aria-hidden="true" />
-            <span className="text-[14px] font-semibold text-[#13231b]">Checking guest link…</span>
+            <span className="text-[14px] font-semibold text-[#13231b]">Signing in as Guest…</span>
           </div>
         ) : null}
 
@@ -231,7 +282,8 @@ export function ShareLink() {
                 ) : null}
               </button>
               <p className="mt-3 mb-0 text-[12.5px] leading-snug text-[#68766f]">
-                Scan with a phone camera to open the guest share link. Tap the QR code to expand it full screen.
+                Scan with a phone camera to sign in as a Guest and open the dashboard. Tap the QR code to expand it
+                full screen.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Button variant="default" size="sm" type="button" onClick={copyLink}>
