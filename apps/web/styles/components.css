@@ -223,7 +223,7 @@
 /* Alert card: soft level-tinted surface with a coloured left edge. */
 .alert-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   padding: 12px 13px;
   border: 1px solid var(--line);
