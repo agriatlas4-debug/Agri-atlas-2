@@ -29,6 +29,8 @@
 @import "../styles/layout.css" layer(components);
 @import "../styles/components.css" layer(components);
 @import "../styles/auth.css" layer(components);
+/* Unlayered on purpose: must beat Sonner's runtime-injected stylesheet. */
+@import "../styles/sonner.css";
 
 @source "../components";
 @source "../state";
