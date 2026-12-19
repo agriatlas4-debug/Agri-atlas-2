@@ -39,7 +39,7 @@ OPT = {"moist": {1: (60, 65), 2: (70, 75), 3: (75, 80), 4: (75, 85)},
        "soilTemp": {1: (15, 19), 2: (15, 18), 3: (12, 16), 4: (15, 18)},
        "airTemp": {1: (15, 20), 2: (18, 24), 3: (15, 18), 4: (16, 20)},
        "rh": {1: (70, 80), 2: (65, 75), 3: (60, 70), 4: (50, 65)}}
-LABEL = {"moist": "Soil moisture", "soilTemp": "Soil temperature", "airTemp": "Air temperature", "rh": "Humidity"}
+LABEL = {"moist": "Soil moisture", "soilTemp": "Soil temperature", "airTemp": "Air temperature", "rh": "Humidity", "co2": "CO₂"}
 UNIT = {"moist": "% FC", "soilTemp": "°C", "airTemp": "°C", "rh": "%"}
 FAULT_TEXT = {"res": "disagrees with the other sensors", "res12": "is drifting away from expected values",
               "jump": "jumped suddenly", "flat": "looks stuck (no variation)", "missing": "is not reporting"}

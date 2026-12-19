@@ -43,6 +43,7 @@ import { ANALYTICS_MAX_HOURS } from "@/lib/analytics";
 import { PARAMS } from "@/lib/config";
 import { fmt } from "@/lib/format";
 import { emptyActuators, normalizeRuleOverview, runRules, type RuleHit } from "@/lib/rules";
+import { describeSensorFault } from "@/lib/sensor-faults";
 import { classify, fmtRange, stageForDay, type Classification, type Level as SpecLevel, type Point } from "@/lib/spec";
 import { dayNow } from "@/lib/time";
 import { isoDateError } from "@/lib/validation";
@@ -926,20 +927,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
           );
         }
         for (const fault of result.sensor_faults ?? []) {
-          void pushAlert(
-            "warn",
-            fault.sensor === "system" ? "Several sensors changed at once" : fault.label + " sensor may be faulty",
-            fault.sensor === "system"
-              ? String(fault.reading) + ". Check the logger and power."
-              : "Reading " +
-                String(fault.reading) +
-                ", expected about " +
-                String(fault.expected) +
-                ". It " +
-                fault.reasons.join(" and ") +
-                ".",
-            "fault:" + fault.sensor,
-          );
+          const copy = describeSensorFault(fault);
+          void pushAlert("warn", copy.title, copy.detail, "fault:" + fault.sensor);
         }
       }
     } catch {

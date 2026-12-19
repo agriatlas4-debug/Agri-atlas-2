@@ -18,6 +18,7 @@ import { fmt, LVL_TXT, tm } from "@/lib/format";
 import { Icon } from "@/lib/icons";
 import { visionFrameUrl } from "@/lib/api";
 import { LineChart } from "@/lib/chart";
+import { describeSensorFault } from "@/lib/sensor-faults";
 import { fmtRange, specFor, stageForDay, type Level } from "@/lib/spec";
 import { toast } from "@/lib/toast";
 import { dayNow, stageNow } from "@/lib/time";
@@ -673,20 +674,19 @@ export function AiCard() {
         <div className="small muted mt-2">No threshold crossings expected in the next 3 hours.</div>
       )}
       {faults.length ? (
-        <div className="note mt-2 block bg-warn-bg">
-          {faults.map((f) => (
-            <span key={f.sensor}>
-              <b>{f.label}</b> {f.reasons.join(" and ")}
-              {f.sensor === "system"
-                ? " (" + String(f.reading) + "). Check the logger and power, or whether a door was opened."
-                : " (reads " +
-                  String(f.reading) +
-                  ", expected about " +
-                  String(f.expected) +
-                  "). Check the probe."}
-              <br />
-            </span>
-          ))}
+        <div className="mt-3 flex flex-col gap-2">
+          {faults.map((fault) => {
+            const copy = describeSensorFault(fault);
+            return (
+              <div key={fault.sensor} className="alert-item warn">
+                <AlertIcon level="warn" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm leading-snug font-bold">{copy.title}</div>
+                  <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-ink-2">{copy.detail}</p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </Card>
