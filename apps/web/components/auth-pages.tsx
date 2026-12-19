@@ -238,7 +238,7 @@ function VisualPanel({ mode }: { mode: AuthMode }) {
                 ? "Access is invite-only. Ask your farm administrator for a code."
                 : "Welcome back. Sign in to continue to your greenhouse."}
             </p>
-            <Link href={isSignIn ? "/create-account" : "/sign-in"} className="auth-outline-link">
+            <Link href={isSignIn ? "/auth/create-account" : "/auth/sign-in"} className="auth-outline-link">
               {isSignIn ? "Create account" : "Sign in"}
               <ArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -338,7 +338,7 @@ function SignInForm() {
               error={errors.password}
               onChange={() => setErrors((current) => ({ ...current, password: undefined }))}
             />
-            <Link className="auth-text-button auth-forgot" href="/forgot-password">
+            <Link className="auth-text-button auth-forgot" href="/auth/forgot-password">
               Forgot password?
             </Link>
           </div>
@@ -366,7 +366,7 @@ function SignInForm() {
           Continue with Google
         </button>
         <p className="auth-bottom-link">
-          New to Agri-Atlas? <Link href="/create-account">Create account</Link> ·{" "}
+          New to Agri-Atlas? <Link href="/auth/create-account">Create account</Link> ·{" "}
           <Link href="/landing">About the project</Link>
         </p>
       </div>
@@ -537,7 +537,7 @@ function CreateAccountForm() {
         </form>
 
         <p className="auth-bottom-link">
-          Already have an account? <Link href="/sign-in">Sign in</Link>
+          Already have an account? <Link href="/auth/sign-in">Sign in</Link>
         </p>
       </div>
     </section>
@@ -634,7 +634,7 @@ export function ForgotPasswordPage() {
               </button>
             </form>
             <p className="auth-bottom-link">
-              Remembered your password? <Link href="/sign-in">Sign in</Link>
+              Remembered your password? <Link href="/auth/sign-in">Sign in</Link>
             </p>
             <p className="auth-bottom-link">
               New to Agri-Atlas? <Link href="/auth/create-account">Create account</Link>
@@ -706,14 +706,14 @@ export function ResetPasswordPage() {
             {done ? (
               <div className="auth-form">
                 <Notice>{notice}</Notice>
-                <Link className="auth-primary" href="/sign-in">
+                <Link className="auth-primary" href="/auth/sign-in">
                   Sign in <ArrowRight size={17} aria-hidden="true" />
                 </Link>
               </div>
             ) : !checked ? null : !token ? (
               <div className="auth-form">
                 <Notice error>This reset link is missing its token. Request a new email below.</Notice>
-                <Link className="auth-primary" href="/forgot-password">
+                <Link className="auth-primary" href="/auth/forgot-password">
                   Request a new link <ArrowRight size={17} aria-hidden="true" />
                 </Link>
               </div>
@@ -761,7 +761,7 @@ export function ResetPasswordPage() {
             )}
             {done ? null : (
               <p className="auth-bottom-link">
-                Need a new link? <Link href="/forgot-password">Request another</Link>
+                Need a new link? <Link href="/auth/forgot-password">Request another</Link>
               </p>
             )}
           </div>
